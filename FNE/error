@@ -1,0 +1,15 @@
+ScriptResource.axd?d=QDroRqoUNvNo4iGp00rfPfu_d4AQkZsVjTs1Rf82ecECqKifEg4eKRnjELRz3Fw7SCePRdXnG8uy1Qa0-sOYLjtVfp2UayIefBzb_OpduRalYMV8xe4WoiCyrEDqoqEweIAmkGsi974RNADAf4WsndEfeJ8L_vv-2mzZAzgxR0sGZXLMMRvu0dRHO-9sf1g10&t=7da11f2:5 [Violation] Permissions policy violation: unload is not allowed in this document.
+ScriptResource.axd?d=QDroRqoUNvNo4iGp00rfPfu_d4AQkZsVjTs1Rf82ecECqKifEg4eKRnjELRz3Fw7SCePRdXnG8uy1Qa0-sOYLjtVfp2UayIefBzb_OpduRalYMV8xe4WoiCyrEDqoqEweIAmkGsi974RNADAf4WsndEfeJ8L_vv-2mzZAzgxR0sGZXLMMRvu0dRHO-9sf1g10&t=7da11f2:5 [Violation] Permissions policy violation: unload is not allowed in this document.
+[NEW] Explain Console errors by using Copilot in Edge: click  to explain an error Learn moreDon’t show again
+fne-kpi-escalation.js?v=20261217f:1191 Uncaught SyntaxError: Unexpected token ':' (at fne-kpi-escalation.js?v=20261217f:1191:14)
+ScriptResource.axd?d=QDroRqoUNvNo4iGp00rfPfu_d4AQkZsVjTs1Rf82ecECqKifEg4eKRnjELRz3Fw7SCePRdXnG8uy1Qa0-sOYLjtVfp2UayIefBzb_OpduRalYMV8xe4WoiCyrEDqoqEweIAmkGsi974RNADAf4WsndEfeJ8L_vv-2mzZAzgxR0sGZXLMMRvu0dRHO-9sf1g10&t=7da11f2:5 [Violation] Permissions policy violation: unload is not allowed in this document.
+FNE2.aspx:1547 [FNE] Actual RFS read fields: (2) ['RFS_x0020_Baseline', 'Actual_RFS_Date'] write: RFS_x0020_Baseline (2) [{…}, {…}]
+FNE2.aspx:2257 [FNE] Loaded: 15011 records
+FNE2.aspx:1916 [Analytics] Loaded: 860 sessions
+FNE2.aspx:1875 [Session] Logged start, ID: 861
+fne-kpi-escalation.js?v=1797503136092:1191 Uncaught SyntaxError: Unexpected token ':' (at fne-kpi-escalation.js?v=1797503136092:1191:14)
+FNE2.aspx:3211  GET http://sharedspaces:8081/sites/FGKA/SiteAssets/fne-kpi-escalation?v=1797503136142 net::ERR_ABORTED 404 (NOT FOUND)
+FNE2.aspx:1 Refused to execute script from 'http://sharedspaces:8081/sites/FGKA/SiteAssets/fne-kpi-escalation?v=1797503136142' because its MIME type ('') is not executable, and strict MIME type checking is enabled.
+fne-kpi-escalation.js?v=1797503136175:1191 Uncaught SyntaxError: Unexpected token ':' (at fne-kpi-escalation.js?v=1797503136175:1191:14)
+FNE2.aspx:3211  GET http://sharedspaces:8081/sites/FGKA/SiteAssets/fne-kpi-escalation?v=1797503136226 net::ERR_ABORTED 404 (NOT FOUND)
+FNE2.aspx:1 Refused to execute script from 'http://sharedspaces:8081/sites/FGKA/SiteAssets/fne-kpi-escalation?v=1797503136226' because its MIME type ('') is not executable, and strict MIME type checking is enabled.
