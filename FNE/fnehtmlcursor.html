@@ -1001,25 +1001,76 @@ function spGet(url,cb){
 // ══════════════════════════════════════════════════════════════════
 //  ACCESS CONTROL
 // ══════════════════════════════════════════════════════════════════
+function normAccessEmail(email){
+  return String(email||'').trim().toLowerCase();
+}
+function parseKpiViewField(accRow){
+  if(!accRow) return false;
+  let kv=accRow.KPI_VIEW;
+  if(kv==null){
+    Object.keys(accRow).forEach(function(key){
+      if(kv!=null) return;
+      if(/kpi/i.test(key)&&/view/i.test(key)) kv=accRow[key];
+    });
+  }
+  let kvStr='';
+  if(kv!=null&&typeof kv==='object'){
+    if(kv.Value!=null) kvStr=String(kv.Value);
+    else if(kv.results&&kv.results.length) kvStr=String(kv.results[0]);
+  } else if(kv!=null) kvStr=String(kv);
+  const n=kvStr.trim().toLowerCase();
+  return n==='yes'||n==='y'||n==='true'||n==='1';
+}
+function parseAccessChoice(val,fallback){
+  if(val==null||val==='') return fallback;
+  if(typeof val==='object'&&val.Value!=null) return String(val.Value);
+  return String(val);
+}
+function applyAccessRow(accRow){
+  if(!accRow){showDenied('No access record found');return;}
+  USER.role=parseAccessChoice(accRow.Role,'Viewer');
+  USER.IsAdmin=['Admin','Director'].includes(USER.role);
+  USER.kpiView=parseKpiViewField(accRow);
+  USER.accessItemId=accRow.Id||null;
+  if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility();
+  populateLanding();
+}
+function fetchFneAccessRow(cb){
+  const want=normAccessEmail(USER.email);
+  const base=SP_SITE+"/_api/web/lists/getbytitle('"+encodeURIComponent(SP_ACCESS)+"')/items?$select=Id,UserEmailID,Role,KPI_VIEW&$top=500";
+  spGet(base,function(err,data){
+    if(err||!data||!data.d||!data.d.results){cb(err,null);return;}
+    let row=data.d.results.find(function(r){return normAccessEmail(r.UserEmailID)===want;});
+    if(row){cb(null,row);return;}
+    spGet(base+"&$filter=UserEmailID eq '"+String(USER.email).replace(/'/g,"''")+"'",function(err2,data2){
+      if(!err2&&data2&&data2.d&&data2.d.results.length){cb(null,data2.d.results[0]);return;}
+      cb(err2||new Error('No row'),null);
+    });
+  });
+}
+function refreshKpiAccess(cb){
+  fetchFneAccessRow(function(err,row){
+    if(row){
+      USER.role=row.Role||USER.role;
+      USER.IsAdmin=['Admin','Director'].includes(USER.role);
+      USER.kpiView=parseKpiViewField(row);
+      USER.accessItemId=row.Id||null;
+    }
+    if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility();
+    if(cb) cb(err,row);
+  });
+}
+window.applyKpiNavVisibility=function(){
+  const navKpi=el('navKpiEscalation');
+  if(navKpi) navKpi.style.display=USER.kpiView?'flex':'none';
+};
 function initAccess(){
   spGet(SP_SITE+'/_api/web/currentuser?$select=Title,Email',function(err,data){
     if(err){showDenied('Cannot reach SharePoint');return;}
     USER.email=data.d.Email;USER.name=data.d.Title;
-    function fkeApplyAccessRow(accRow){
-      USER.role=accRow.Role||'Viewer';
-      USER.IsAdmin=['Admin','Director'].includes(USER.role);
-      const kv=accRow.KPI_VIEW;
-      const kvStr=(kv&&typeof kv==='object'&&kv.Value!=null)?kv.Value:kv;
-      USER.kpiView=String(kvStr||'').trim().toLowerCase()==='yes';
-      populateLanding();
-    }
-    spGet(SP_SITE+"/_api/web/lists/getbytitle('"+SP_ACCESS+"')/items?$select=UserEmailID,Role,KPI_VIEW&$filter=UserEmailID eq '"+USER.email+"'",function(err2,data2){
-      if(!err2&&data2&&data2.d&&data2.d.results.length){fkeApplyAccessRow(data2.d.results[0]);return;}
-      spGet(SP_SITE+"/_api/web/lists/getbytitle('"+SP_ACCESS+"')/items?$select=UserEmailID,Role&$filter=UserEmailID eq '"+USER.email+"'",function(err3,data3){
-        if(err3||!data3.d.results.length){showDenied('No access record found');return;}
-        USER.kpiView=false;
-        fkeApplyAccessRow(data3.d.results[0]);
-      });
+    fetchFneAccessRow(function(err2,row){
+      if(err2||!row){showDenied('No access record found for '+USER.email);return;}
+      applyAccessRow(row);
     });
   });
 }
@@ -1036,7 +1087,10 @@ function populateLanding(){
   const btn=el('launchBtn');btn.disabled=false;
   btn.innerHTML='<span class="btn-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span><span class="btn-text">Launch Dashboard</span><span class="btn-shine"></span>';
   btn.onclick=launchDashboard;
-  el('accessNote').innerHTML='<svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:#16a34a;fill:none;stroke-width:2"><polyline points="20 6 9 17 4 12"/></svg><span style="color:#16a34a;font-weight:600;">Access granted — click above to proceed</span>';
+  const kpiLine=USER.kpiView
+    ? '<br><span style="color:var(--acc);font-weight:600;">KPI &amp; Escalation module: enabled (menu after launch).</span>'
+    : '<br><span style="color:var(--t3);">KPI &amp; Escalation: off — set <strong>KPI_VIEW</strong> to <strong>Yes</strong> on your FNE_ACCESS row.</span>';
+  el('accessNote').innerHTML='<svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:#16a34a;fill:none;stroke-width:2"><polyline points="20 6 9 17 4 12"/></svg><span style="color:#16a34a;font-weight:600;">Access granted — click above to proceed</span>'+kpiLine;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1052,8 +1106,9 @@ function launchDashboard(){
   const isPriv=['Admin','Director'].includes(USER.role);
   el('navAdminLabel').style.display=isPriv?'block':'none';
   el('navAnalyticsItem').style.display=isPriv?'flex':'none';
-  const navKpi=el('navKpiEscalation');
-  if(navKpi) navKpi.style.display=USER.kpiView?'flex':'none';
+  if(typeof refreshKpiAccess==='function'){
+    refreshKpiAccess(function(){ if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility(); });
+  } else if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility();
   try{const bt=localStorage.getItem('fne_base_theme')||'blue';const dm=localStorage.getItem('fne_dark_mode')==='true';const sel=el('colorSchemeSelector');if(sel)sel.value=bt;applyTheme(bt,dm);}catch(e){}
   loadData(function(){
     el('loadingOverlay').style.display='none';
@@ -2459,5 +2514,6 @@ window.addEventListener('load',function(){
 });
 </script>
  <script src="/sites/FGKA/SiteAssets/fnetracker.js?v=20261007e"></script>
+ <script src="/sites/FGKA/SiteAssets/fne-kpi-escalation.js?v=20261217c"></script>
 </body>
 </html>
