@@ -757,6 +757,10 @@ html.fne-fullpage #loadingOverlay{z-index:2147483600}
         </div>
       </div><!-- end viewAnalytics -->
 
+      <div id="viewKpiEscalation" class="dashboard-section" style="display:none;">
+        <div id="fkeRoot"></div>
+      </div>
+
     </div><!-- end content -->
   </div><!-- end main-container -->
 </div><!-- end portal-shell -->
@@ -1108,7 +1112,7 @@ function ensureKpiNavItem(){
   nav.id='navKpiEscalation';
   nav.style.display='none';
   nav.innerHTML='<div class="nav-icon"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div><div class="nav-label">KPI &amp; Escalation</div>';
-  nav.onclick=function(){if(typeof fkeShowMain==='function') fkeShowMain(nav);else alert('Upload fne-kpi-escalation.js to Site Assets and refresh the page.');};
+  nav.onclick=function(){ fkeShowMain(nav); };
   const after=document.getElementById('navDashboard');
   if(after&&after.parentNode) after.parentNode.insertBefore(nav,after.nextSibling);
   else navItems.appendChild(nav);
@@ -1552,7 +1556,7 @@ function showView(view, navEl){
   if(navEl) navEl.classList.add('active');
 
   // Show/hide views
-['viewDashboard','viewAnalytics','viewFneForm','viewFneList','viewFneBulkUpload'].forEach(id=>{
+['viewDashboard','viewAnalytics','viewFneForm','viewFneList','viewFneBulkUpload','viewKpiEscalation'].forEach(id=>{
   const e=document.getElementById(id); if(e) e.style.display='none';
 });
 el('viewDashboard').style.display = view==='dashboard' ? 'block' : 'none';
@@ -2578,77 +2582,8 @@ window.addEventListener('load',function(){
   fneSyncFullscreenBtn();
 });
 
-function fkeInjectKpiViewShell() {
-  if (el('viewKpiEscalation')) return;
-  var content = document.querySelector('.content');
-  if (!content) return;
-  var div = document.createElement('div');
-  div.id = 'viewKpiEscalation';
-  div.className = 'dashboard-section';
-  div.style.display = 'none';
-  div.innerHTML = '<div id="fkeRoot"></div>';
-  content.appendChild(div);
-}
-var FKE_SCRIPT_URLS=[
-  '/sites/FGKA/SiteAssets/fne-kpi-escalation.js',
-  SP_SITE+'/SiteAssets/fne-kpi-escalation.js'
-];
-window.fkeLoadKpiScript=function(cb){
-  if(typeof window.__fkeShowMainCore==='function'){if(cb)cb(true);return;}
-  if(window._fkeScriptLoading){window._fkeScriptLoading.push(cb||function(){});return;}
-  window._fkeScriptLoading=[cb||function(){}];
-  var idx=0;
-  function failAll(){
-    var q=window._fkeScriptLoading||[];window._fkeScriptLoading=null;
-    q.forEach(function(fn){fn(false);});
-  }
-  function tryNext(){
-    if(idx>=FKE_SCRIPT_URLS.length){failAll();return;}
-    var src=FKE_SCRIPT_URLS[idx++]+'?v='+Date.now();
-    var s=document.createElement('script');
-    s.src=src;
-    s.onload=function(){
-      var ok=typeof window.__fkeShowMainCore==='function';
-      var q=window._fkeScriptLoading||[];window._fkeScriptLoading=null;
-      if(ok) q.forEach(function(fn){fn(true);});
-      else tryNext();
-    };
-    s.onerror=function(){tryNext();};
-    document.body.appendChild(s);
-  }
-  tryNext();
-};
-window.fkeShowMain=window.fkeShowMain||function(navEl){
-  if(!USER||!USER.kpiView){
-    alert('KPI & Escalation is not enabled. Set KPI_VIEW = Yes on your FNE_ACCESS row.');
-    return;
-  }
-  function openShell(msg){
-    ensureKpiNavItem();fkeInjectKpiViewShell();
-    document.querySelectorAll('.nav-item').forEach(function(n){n.classList.remove('active');});
-    if(navEl) navEl.classList.add('active');
-    ['viewDashboard','viewAnalytics','viewFneForm','viewFneList','viewFneBulkUpload'].forEach(function(id){
-      var e=el(id);if(e) e.style.display='none';
-    });
-    var v=el('viewKpiEscalation');if(v) v.style.display='block';
-    var root=el('fkeRoot');if(root&&msg) root.innerHTML='<p style="padding:1rem;color:var(--t3);">'+msg+'</p>';
-  }
-  if(typeof window.__fkeShowMainCore==='function'){
-    window.__fkeShowMainCore(navEl);
-    return;
-  }
-  openShell('Loading KPI module…');
-  fkeLoadKpiScript(function(ok){
-    if(ok&&typeof window.__fkeShowMainCore==='function'){
-      window.__fkeShowMainCore(navEl);
-      return;
-    }
-    openShell('Could not load <strong>fne-kpi-escalation.js</strong>. In Site Assets, rename the file so the full name is <strong>fne-kpi-escalation.js</strong> (same as fnetracker.js). Then hard-refresh this page.');
-    alert('KPI script could not load.\n\n1. Site Assets: file must be named fne-kpi-escalation.js\n2. F12 → Network: check for 404 on that file\n3. Hard refresh (Ctrl+F5)');
-  });
-};
 </script>
  <script src="/sites/FGKA/SiteAssets/fnetracker.js?v=20261007e"></script>
- <script src="/sites/FGKA/SiteAssets/fne-kpi-escalation.js?v=20261217g"></script>
+ <script src="/sites/FGKA/SiteAssets/fne-kpi-escalation.js?v=20261217j"></script>
 </body>
 </html>
