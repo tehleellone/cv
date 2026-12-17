@@ -1,0 +1,56 @@
+
+List Information
+Name:	FNE Tracker GKLA 23-24
+Web Address:	http://sharedspaces:8081/sites/FGKA/Lists/FNE Tracker GKLA 2023/AllItems.aspx
+
+Columns
+A column stores information about each item in the list. The following columns are currently available in this list:
+Column (click to edit)	Type	Required
+FES	Single line of text	
+Request Type	Choice	
+Implementation Type	Choice	
+StartDate	Date and Time	
+SLA	Number	
+ExpectedRFSDate	Date and Time	
+Building Status	Choice	
+Customer Name	Single line of text	
+SOF	Choice	
+MRC	Number	
+Estimated Cost	Number	
+Vertical	Choice	
+Comments	Single line of text	
+Request Status	Choice	
+Modified	Date and Time	
+Created	Date and Time	
+Account Manager	Person or Group	
+Customer Address	Single line of text	
+Account Code	Number	
+Assigned By	Choice	
+Connectivity Type	Choice	
+Unit No	Number	
+OTC	Number	
+TCV	Number	
+OSP and Civil Required	Choice	
+OSP & Civil ET	Number	
+FES / Shortfall Ref	Single line of text	
+Site Survey Reference	Single line of text	
+GAID	Multiple lines of text	
+Bid Ref	Single line of text	
+WO Number	Single line of text	
+Account Director	Choice	
+Contract Duration	Number	
+FNE Manager	Choice	
+Actual RFS Date	Date and Time	
+Project Duration	Calculated (calculation based on other columns)	
+Planned duration	Calculated (calculation based on other columns)	
+SPI	Calculated (calculation based on other columns)	
+Project Health	Calculated (calculation based on other columns)	
+Comments_New	Multiple lines of text	
+Implementation Start Date	Date and Time	
+Current Temporary Connectivity Type	Choice	
+Target Migration Date	Date and Time	
+Current Blocker	Choice	
+Critical Projects	Choice	
+Actual_RFS_Date	Date and Time	
+Created By	Person or Group	
+Modified By	Person or Group
