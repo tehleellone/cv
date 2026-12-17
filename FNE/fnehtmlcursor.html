@@ -438,6 +438,7 @@ html.fne-fullpage #loadingOverlay{z-index:2147483600}
       <div class="live-badge-pill"><span class="status-dot"></span><span>Live</span></div>
       <div class="date-badge"><svg style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span id="currentDate">Loading...</span></div>
       <div class="date-badge" id="dbUserBadge" style="color:var(--acc);font-weight:600;">—</div>
+      <div class="date-badge" id="kpiAccessBadge" style="font-size:.72rem;color:var(--t3);">KPI: —</div>
       <div class="date-badge" id="selectionBadge" style="color:var(--acc2);font-weight:600;display:none;"></div>
     </div>
     <div class="header-actions">
@@ -1004,8 +1005,11 @@ function spGet(url,cb){
 function normAccessEmail(email){
   return String(email||'').trim().toLowerCase();
 }
-function parseKpiViewField(accRow){
-  if(!accRow) return false;
+function fkeSafeHtml(s){
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+}
+function kpiViewRawString(accRow){
+  if(!accRow) return '';
   let kv=accRow.KPI_VIEW;
   if(kv==null){
     Object.keys(accRow).forEach(function(key){
@@ -1013,11 +1017,17 @@ function parseKpiViewField(accRow){
       if(/kpi/i.test(key)&&/view/i.test(key)) kv=accRow[key];
     });
   }
-  let kvStr='';
-  if(kv!=null&&typeof kv==='object'){
-    if(kv.Value!=null) kvStr=String(kv.Value);
-    else if(kv.results&&kv.results.length) kvStr=String(kv.results[0]);
-  } else if(kv!=null) kvStr=String(kv);
+  if(kv==null) return '';
+  if(typeof kv==='object'){
+    if(kv.Value!=null) return String(kv.Value);
+    if(kv.results&&kv.results.length) return String(kv.results[0]);
+    return JSON.stringify(kv);
+  }
+  return String(kv);
+}
+function parseKpiViewField(accRow){
+  if(!accRow) return false;
+  const kvStr=kpiViewRawString(accRow);
   const n=kvStr.trim().toLowerCase();
   return n==='yes'||n==='y'||n==='true'||n==='1';
 }
@@ -1031,38 +1041,90 @@ function applyAccessRow(accRow){
   USER.role=parseAccessChoice(accRow.Role,'Viewer');
   USER.IsAdmin=['Admin','Director'].includes(USER.role);
   USER.kpiView=parseKpiViewField(accRow);
+  USER.kpiViewRaw=kpiViewRawString(accRow);
   USER.accessItemId=accRow.Id||null;
+  ensureKpiNavItem();
   if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility();
   populateLanding();
 }
+function mergeKpiViewOntoRow(row,itemFields,cb){
+  if(!row||!itemFields){if(cb)cb(row);return;}
+  Object.keys(itemFields).forEach(function(k){
+    if(/kpi/i.test(k)&&/view/i.test(k)) row[k]=itemFields[k];
+  });
+  if(itemFields.KPI_VIEW!=null) row.KPI_VIEW=itemFields.KPI_VIEW;
+  if(cb)cb(row);
+}
+function fetchKpiViewFieldsForItem(itemId,cb){
+  const list=encodeURIComponent(SP_ACCESS);
+  const tries=['KPI_VIEW','KPI_x0020_VIEW'];
+  function next(i){
+    if(i>=tries.length){cb(null,{});return;}
+    const f=tries[i];
+    spGet(SP_SITE+"/_api/web/lists/getbytitle('"+list+"')/items("+itemId+")?$select="+f,function(err,data){
+      if(!err&&data&&data.d){cb(null,data.d);return;}
+      next(i+1);
+    });
+  }
+  next(0);
+}
 function fetchFneAccessRow(cb){
   const want=normAccessEmail(USER.email);
-  const base=SP_SITE+"/_api/web/lists/getbytitle('"+encodeURIComponent(SP_ACCESS)+"')/items?$select=Id,UserEmailID,Role,KPI_VIEW&$top=500";
+  const base=SP_SITE+"/_api/web/lists/getbytitle('"+encodeURIComponent(SP_ACCESS)+"')/items?$select=Id,UserEmailID,Role&$top=5000";
   spGet(base,function(err,data){
     if(err||!data||!data.d||!data.d.results){cb(err,null);return;}
     let row=data.d.results.find(function(r){return normAccessEmail(r.UserEmailID)===want;});
-    if(row){cb(null,row);return;}
-    spGet(base+"&$filter=UserEmailID eq '"+String(USER.email).replace(/'/g,"''")+"'",function(err2,data2){
-      if(!err2&&data2&&data2.d&&data2.d.results.length){cb(null,data2.d.results[0]);return;}
-      cb(err2||new Error('No row'),null);
-    });
+    if(!row){
+      spGet(base+"&$filter=UserEmailID eq '"+String(USER.email).replace(/'/g,"''")+"'",function(err2,data2){
+        if(!err2&&data2&&data2.d&&data2.d.results.length) row=data2.d.results[0];
+        if(!row){cb(err2||new Error('No row'),null);return;}
+        fetchKpiViewFieldsForItem(row.Id,function(e3,fields){mergeKpiViewOntoRow(row,fields,function(){cb(null,row);});});
+      });
+      return;
+    }
+    fetchKpiViewFieldsForItem(row.Id,function(e3,fields){mergeKpiViewOntoRow(row,fields,function(){cb(null,row);});});
   });
 }
 function refreshKpiAccess(cb){
   fetchFneAccessRow(function(err,row){
     if(row){
-      USER.role=row.Role||USER.role;
+      USER.role=parseAccessChoice(row.Role,USER.role);
       USER.IsAdmin=['Admin','Director'].includes(USER.role);
       USER.kpiView=parseKpiViewField(row);
+      USER.kpiViewRaw=kpiViewRawString(row);
       USER.accessItemId=row.Id||null;
     }
+    ensureKpiNavItem();
     if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility();
     if(cb) cb(err,row);
   });
 }
+function ensureKpiNavItem(){
+  if(document.getElementById('navKpiEscalation')) return;
+  const navItems=document.querySelector('.sidebar .nav-items');
+  if(!navItems) return;
+  const nav=document.createElement('div');
+  nav.className='nav-item';
+  nav.id='navKpiEscalation';
+  nav.style.display='none';
+  nav.innerHTML='<div class="nav-icon"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div><div class="nav-label">KPI &amp; Escalation</div>';
+  nav.onclick=function(){if(typeof fkeShowMain==='function') fkeShowMain(nav);else alert('Upload fne-kpi-escalation.js to Site Assets and refresh the page.');};
+  const after=document.getElementById('navDashboard');
+  if(after&&after.parentNode) after.parentNode.insertBefore(nav,after.nextSibling);
+  else navItems.appendChild(nav);
+}
 window.applyKpiNavVisibility=function(){
+  ensureKpiNavItem();
   const navKpi=el('navKpiEscalation');
-  if(navKpi) navKpi.style.display=USER.kpiView?'flex':'none';
+  if(!navKpi) return;
+  if(USER.kpiView){
+    navKpi.style.cssText='display:flex !important;';
+    navKpi.removeAttribute('hidden');
+  }else{
+    navKpi.style.cssText='display:none !important;';
+  }
+  const badge=el('kpiAccessBadge');
+  if(badge) badge.textContent=USER.kpiView?'KPI: ON':'KPI: OFF ('+(USER.kpiViewRaw||'blank')+')';
 };
 function initAccess(){
   spGet(SP_SITE+'/_api/web/currentuser?$select=Title,Email',function(err,data){
@@ -1087,9 +1149,10 @@ function populateLanding(){
   const btn=el('launchBtn');btn.disabled=false;
   btn.innerHTML='<span class="btn-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span><span class="btn-text">Launch Dashboard</span><span class="btn-shine"></span>';
   btn.onclick=launchDashboard;
+  const raw=USER.kpiViewRaw!=null&&USER.kpiViewRaw!==''?(' SharePoint returned KPI_VIEW="'+fkeSafeHtml(String(USER.kpiViewRaw))+'".'):' SharePoint returned KPI_VIEW empty.';
   const kpiLine=USER.kpiView
-    ? '<br><span style="color:var(--acc);font-weight:600;">KPI &amp; Escalation module: enabled (menu after launch).</span>'
-    : '<br><span style="color:var(--t3);">KPI &amp; Escalation: off — set <strong>KPI_VIEW</strong> to <strong>Yes</strong> on your FNE_ACCESS row.</span>';
+    ? '<br><span style="color:var(--acc);font-weight:600;">KPI &amp; Escalation: ON — menu appears in sidebar after launch.</span>'
+    : '<br><span style="color:#d97706;">KPI &amp; Escalation: OFF.'+raw+' Set <strong>Yes</strong> on your FNE_ACCESS row for <strong>'+fkeSafeHtml(USER.email)+'</strong>.</span>';
   el('accessNote').innerHTML='<svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:#16a34a;fill:none;stroke-width:2"><polyline points="20 6 9 17 4 12"/></svg><span style="color:#16a34a;font-weight:600;">Access granted — click above to proceed</span>'+kpiLine;
 }
 
@@ -1121,6 +1184,8 @@ else {
   const migFilter = el('fbRfsMigration');
   if (migFilter && dashIsPowerUser()) migFilter.style.display = 'block';
 }
+if(typeof refreshKpiAccess==='function') refreshKpiAccess(function(){ if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility(); });
+else if(typeof applyKpiNavVisibility==='function') applyKpiNavVisibility();
 startDashLivePoll();
 logSessionStart();
   if(typeof fkeOnDashboardLaunch==='function') fkeOnDashboardLaunch();
@@ -2512,8 +2577,44 @@ window.addEventListener('load',function(){
   initAccess();
   fneSyncFullscreenBtn();
 });
+
+// KPI module: works even if nav is added later; real logic in fne-kpi-escalation.js
+window.fkeShowMain = window.fkeShowMain || function (navEl) {
+  if (!USER || !USER.kpiView) {
+    alert('KPI & Escalation is not enabled. Set KPI_VIEW = Yes on your FNE_ACCESS row.');
+    return;
+  }
+  if (typeof window.__fkeShowMainCore === 'function') {
+    window.__fkeShowMainCore(navEl);
+    return;
+  }
+  ensureKpiNavItem();
+  fkeInjectKpiViewShell();
+  document.querySelectorAll('.nav-item').forEach(function (n) { n.classList.remove('active'); });
+  if (navEl) navEl.classList.add('active');
+  ['viewDashboard', 'viewAnalytics', 'viewFneForm', 'viewFneList', 'viewFneBulkUpload'].forEach(function (id) {
+    var e = el(id); if (e) e.style.display = 'none';
+  });
+  var v = el('viewKpiEscalation'); if (v) v.style.display = 'block';
+  var root = el('fkeRoot');
+  if (root) {
+    root.innerHTML = '<p style="padding:1rem;color:var(--t3);">Loading KPI module… If this stays, upload <code>fne-kpi-escalation.js</code> to Site Assets and include it on this page after fnetracker.js.</p>';
+  }
+  alert('KPI script not loaded. Add to FNE2.aspx:\\n/sites/FGKA/SiteAssets/fne-kpi-escalation.js');
+};
+function fkeInjectKpiViewShell() {
+  if (el('viewKpiEscalation')) return;
+  var content = document.querySelector('.content');
+  if (!content) return;
+  var div = document.createElement('div');
+  div.id = 'viewKpiEscalation';
+  div.className = 'dashboard-section';
+  div.style.display = 'none';
+  div.innerHTML = '<div id="fkeRoot"></div>';
+  content.appendChild(div);
+}
 </script>
  <script src="/sites/FGKA/SiteAssets/fnetracker.js?v=20261007e"></script>
- <script src="/sites/FGKA/SiteAssets/fne-kpi-escalation.js?v=20261217c"></script>
+ <script src="/sites/FGKA/SiteAssets/fne-kpi-escalation.js?v=20261217e"></script>
 </body>
 </html>
