@@ -1,0 +1,482 @@
+Recommend the best SharePoint and Power Apps setup for this portal
+Recommended FNE KPI & Escalation Monitoring Portal
+SharePoint + Power Apps + Power Automate + Power BI
+Husham, my recommendation is to build a centralized FNE Operations Portal using your existing SharePoint environment, with Power Apps as the main interface.
+This will allow your FNE Specialists and Team Leader to monitor project delivery, KPIs, escalations, ECD/RFS commitments, and connected POI conversion from one location.
+1. Recommended Architecture
+Component	Microsoft Platform	Purpose
+Main Portal	SharePoint Online	Central FNE operations homepage
+Application	Power Apps Canvas App	Interactive monitoring and updates
+Database	Microsoft Lists	Centralized project and KPI records
+Automation	Power Automate	Escalation alerts and overdue notifications
+Dashboard	Power BI	KPI performance and management reporting
+Document Storage	SharePoint Library	FES, surveys, business cases and handover documents
+Notifications	Microsoft Teams / Outlook	Escalation and project alerts
+Existing SharePoint
+I found your existing GKLA FNE Team SharePoint.
+Open GKLA FNE Team SharePoint
+I also identified an existing FNE tracker export containing fields such as:
+•	Expected RFS and RFS baseline
+•	FES and feasibility status
+•	Project health and current blockers
+•	Customer and account manager
+•	Implementation status
+•	Estimated cost and project type
+These provide a useful starting point for the new portal.
+Important: I recommend connecting to the authoritative FNE tracker rather than maintaining duplicate project records.
+________________________________________
+2. Recommended Portal Modules
+Module	Key Features	Access
+Executive Dashboard	Delivery KPIs, overdue projects, escalations	Management
+Project Monitoring	FES, ECD, RFS, implementation progress	FNE Team
+KPI Monitoring	Individual and team KPI achievement	Role-based
+Escalation Management	Issues, owners, priorities, resolution SLA	FNE Team
+POI Conversion	PIS, FNE, TAAWUN, WL conversion	FNE / Management
+Vendor Monitoring	Contractor progress, delays and SLA	FNE Team Leader
+Financial Monitoring	CAPEX, OPEX, project costs	Authorized users
+Reports	Weekly, monthly and annual reporting	Management
+3. KPI Dashboard
+I recommend using the eight KPIs we established for the annual performance review.
+KPI	Specialist Target	Team Leader Target
+On-Time Project Delivery	90%	92%
+Feasibility SLA Compliance	95%	95%
+Connected POI Conversion	90%	90%
+Progress Reporting Accuracy	98%	98%
+Stakeholder Satisfaction	90%	90%
+Financial / Business Case Compliance	95%	Within budget
+Risk and Contractor Management	90%	95%
+Documentation / Team Development	98%	100%
+These are proposed targets, pending management approval.
+Each KPI should display:
+•	Target
+•	Actual achievement
+•	Achievement percentage
+•	Monthly trend
+•	Responsible owner
+•	Supporting project records
+4. Escalation Management
+This should be one of the most important portal features.
+Escalation Register
+Field	Description
+Escalation ID	Automatically generated
+Project Reference	Linked FNE project
+Customer	Customer name
+Escalation Type	Permit, contractor, technical, access, delivery
+Priority	Critical, High, Medium, Low
+Assigned To	Responsible team member
+Escalation Date	Date reported
+Target Resolution	Required resolution date
+Current Status	Open, In Progress, Resolved, Closed
+Aging	Number of days outstanding
+Remarks	Latest progress and actions
+Recommended Automatic Notifications
+Trigger	Action
+ECD approaching within 3 days	Notify project owner
+ECD overdue	Notify owner and Team Leader
+Critical escalation created	Immediate Teams/Outlook notification
+Escalation unresolved beyond SLA	Escalate to Team Leader
+RFS achieved	Update project delivery KPI
+Missing portal update for 7 days	Send reminder to project owner
+The notification intervals should be configurable rather than hard-coded.
+________________________________________
+5. Power Apps Design
+I recommend a responsive Canvas App with six main screens.
+1.	Home Dashboard: Project counts, KPI achievement and critical escalations.
+2.	Project Tracker: Searchable project register with FES, ECD and RFS.
+3.	KPI Dashboard: Individual and team performance against annual targets.
+4.	Escalation Center: Create, assign, update and resolve escalations.
+5.	POI Conversion: Monitor conversion progress across PIS, FNE, TAAWUN and WL.
+6.	Management Reports: Portfolio trends, overdue items and contractor performance.
+Use Power Apps for operational updates and Power BI for analytical reporting.
+6. Data Structure
+I recommend creating these Microsoft Lists:
+List	Purpose
+FNE_Project_Master	Core project information
+FNE_KPI_Definitions	Approved KPI targets and weightages
+FNE_KPI_Results	Monthly KPI results
+FNE_Escalations	Escalation tracking
+FNE_Project_Updates	Progress history and milestone changes
+FNE_POI_Conversion	Connected POI conversion tracking
+FNE_Vendor_Performance	Contractor SLA and delivery performance
+Use a unique project reference to link records across lists.
+For security, keep sensitive financial data and individual performance information in restricted lists. Power Apps screen visibility alone is not sufficient access control.
+________________________________________
+7. Implementation Plan
+Phase	Activity	Estimated Duration
+1	Review existing FNE tracker and finalize data model	2–3 days
+2	Configure SharePoint Lists and permissions	2–3 days
+3	Build Power Apps screens	5–7 days
+4	Configure escalation automation	2–3 days
+5	Build Power BI dashboards	3–4 days
+6	Testing, access validation and deployment	3–5 days
+Estimated implementation: 3–5 weeks, assuming appropriate Microsoft 365 access, licensing and development permissions.
+________________________________________
+8. My Final Recommendation
+For your FNE operations, I recommend:
+Power Apps Canvas App + SharePoint Lists + Power Automate + Power BI
+This is preferable to a standalone HTML portal because it supports:
+✅ Centralized data shared across the team
+✅ Individual project ownership
+✅ Automatic KPI calculations
+✅ Real-time escalation tracking
+✅ ECD and RFS monitoring
+✅ Teams and Outlook notifications
+✅ Management reporting
+✅ Role-based access
+Recommended Deployment
+Portal Name: FNE Project Delivery & Performance Management Portal
+SharePoint Location: GKLA FNE Team
+Application: FNE Operations Hub
+Primary Users: FNE Specialists and FNE Team Leader
+Management View: KPI, delivery, conversion and escalation dashboards
+Next Step
+I recommend starting with Phase 1: SharePoint data structure and Power Apps prototype, prioritizing three operational modules:
+1.	Project Monitoring
+2.	KPI Monitoring
+3.	Escalation Management
+Once these are operational, add POI conversion, vendor performance and management dashboards.
+One important decision: Should the portal connect directly to your existing FNE Tracker GKLA 2023, or should we create a new centralized FNE project database and migrate the existing records?
+My recommendation is to connect to the existing tracker wherever technically possible, avoiding duplicate updates and inconsistent project information.
+ 
+Sources
+GKLA FNE Tracker - FNE2
+link and integrate to GKLA FNE Tracker - FNE2
+FNE Portal Integration: GKLA FNE Tracker - FNE2
+Husham, we'll use GKLA FNE Tracker - FNE2 as the primary project data source for the FNE KPI and Escalation Monitoring Portal.
+Recommended Integration
+Component	Integration
+Project Tracker	GKLA FNE Tracker - FNE2
+Power Apps	Project updates and escalation management
+SharePoint Lists	KPI results and escalation records
+Power Automate	ECD/RFS reminders and escalation alerts
+Power BI	Delivery performance and management dashboards
+Data to Synchronize
+•	Project reference and customer
+•	Assigned FNE Specialist
+•	FES and feasibility status
+•	ECD and committed RFS
+•	Actual RFS
+•	Project progress and delivery status
+•	Current blockers and escalation details
+•	Connected POI conversion status
+Important: The existing tracker should remain the authoritative project record. KPI calculations and escalation workflows should reference it rather than duplicate project information.
+Integration Status
+I attempted to access the attached tracker, but the connection returned an error.
+The live integration has not yet been completed.
+One Item Needed
+Please share the direct SharePoint URL of GKLA FNE Tracker - FNE2.
+Once the list is accessible, I can use its actual columns and identifiers to configure the integration correctly.
+Recommended setup: A Power Apps portal embedded in your existing GKLA FNE Team SharePoint, with live project data from FNE2 and separate KPI and escalation registers.
+Sources
+Show me how to connect FNE2 to Power Apps.
+Connect GKLA FNE Tracker - FNE2 to Power Apps
+Husham, the best approach is to connect FNE2 directly as a SharePoint data source in a Power Apps Canvas App. This allows the FNE team to view live project information without maintaining a separate project database.
+Step 1: Open Power Apps
+1.	Go to https://make.powerapps.com.
+2.	Sign in using your du Microsoft 365 account.
+3.	Select Create.
+4.	Choose Start with a blank canvas app.
+5.	Select a responsive layout.
+6.	Name the application FNE Operations Hub.
+Step 2: Connect the FNE2 Tracker
+1.	Open your new app in Power Apps Studio.
+2.	Select Data from the left navigation.
+3.	Click Add data.
+4.	Search for SharePoint.
+5.	Select the SharePoint connector.
+6.	Choose Connect directly (cloud services) if prompted.
+Enter the SharePoint site address containing FNE2.
+Your existing FNE team site is:
+GKLA FNE Team SharePoint
+Important: Use this address only if FNE2 is stored on that site. Otherwise, copy the site URL directly from the FNE2 tracker.
+7.	Select Connect.
+8.	Find and select GKLA FNE Tracker - FNE2.
+9.	Click Connect.
+The tracker should now appear under your app's data sources.
+Step 3: Display FNE Projects
+Add a gallery to show projects.
+1.	Select Insert → Gallery → Vertical.
+2.	Rename it galFNEProjects.
+3.	Set its Items property to:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+'GKLA FNE Tracker - FNE2'
+This displays the records from FNE2.
+Next, configure the gallery labels to display:
+•	Customer name
+•	Project reference
+•	FNE Specialist
+•	Project status
+•	ECD
+•	Expected RFS
+Use the actual SharePoint column names when configuring these fields.
+Step 4: Add Project Search
+Insert a text input named txtProjectSearch.
+If FNE2 contains a text column named Title, use:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+Filter(
+'GKLA FNE Tracker - FNE2',
+StartsWith(Title, txtProjectSearch.Text)
+)
+Set this formula as the gallery's Items property.
+Replace Title with the actual searchable column if your tracker uses another field.
+Step 5: Create a Project Details Screen
+1.	Insert a new screen.
+2.	Add a Display form.
+3.	Set its data source to FNE2.
+4.	Set its Item property to:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+galFNEProjects.Selected
+Add the relevant project fields, including FES, ECD, RFS, implementation progress and current blockers.
+This gives users a detailed view of each selected project.
+Step 6: Enable Project Updates
+For authorized users, add an Edit form named frmFNEProject.
+Set:
+DataSource
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+'GKLA FNE Tracker - FNE2'
+Item
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+galFNEProjects.Selected
+Add a Save button with:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+SubmitForm(frmFNEProject)
+Configure the form's OnSuccess property to:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+Notify(
+"Project updated successfully",
+NotificationType.Success
+)
+This saves approved updates directly to the SharePoint tracker.
+Recommendation: Initially make the application read-only until the team validates field mappings and update permissions.
+________________________________________
+Step 7: Connect KPI and Escalation Monitoring
+I recommend using three connected SharePoint Lists.
+Data Source	Purpose
+GKLA FNE Tracker - FNE2	Existing project data
+FNE KPI Monitoring	Monthly and annual KPI results
+FNE Escalation Register	Project issues and escalation actions
+Connect all three through Data → Add data → SharePoint.
+Use the existing FNE2 project reference as the common identifier.
+This allows you to:
+•	Calculate delivery KPIs from project records.
+•	Associate escalations with individual projects.
+•	Identify projects with overdue ECD or RFS.
+•	Monitor progress by assigned FNE Specialist.
+•	Generate management reports.
+For larger datasets, use delegable Power Fx queries and avoid loading the entire tracker into a local collection.
+________________________________________
+Step 8: Add the App to SharePoint
+Once the app is published:
+1.	In Power Apps, select Save → Publish.
+2.	Open the app's Details page.
+3.	Copy its Web link.
+4.	Open your GKLA FNE Team SharePoint.
+5.	Edit the homepage or create a new portal page.
+6.	Add the Power Apps web part.
+7.	Paste the app's web link or app ID.
+8.	Publish the SharePoint page.
+Share the Power App with the FNE team and confirm that users also have the necessary SharePoint List permissions.
+Recommended Final Structure
+FNE Operations Hub
+•	Dashboard: Project delivery and KPI overview
+•	Projects: Live FNE2 tracker information
+•	Escalations: Open, overdue and critical issues
+•	KPIs: Specialist and Team Leader performance
+•	Reports: Monthly delivery and conversion trends
+Important Before Connecting
+Please confirm whether GKLA FNE Tracker - FNE2 is:
+1.	A SharePoint List, or
+2.	An Excel file stored in SharePoint.
+The instructions above assume it is a SharePoint List. If it is an Excel file, the connection method is different.
+My recommendation: Keep FNE2 as the master project data source, connect it directly to Power Apps, and maintain KPI and escalation records in separate SharePoint Lists.
+Sources
+Help me map the FNE2 columns to Power Apps fields.
+FNE2 Column Mapping for Power Apps
+Husham, I recommend mapping GKLA FNE Tracker - FNE2 into five Power Apps sections:
+1.	Project Information
+2.	Feasibility & Survey
+3.	Delivery & RFS Monitoring
+4.	Escalation Management
+5.	KPI Dashboard
+I can prepare the mapping using fields identified in your earlier FNE tracker export. However, the exact FNE2 column schema has not yet been verified, so the mappings below are a starting configuration.
+1. Project Information
+FNE Tracker Column	Power Apps Field	Control
+Customer Name	CustomerName	Text label
+Bid Ref	ProjectReference	Text label
+FNE Manager	FNEManager	Person picker or text
+Account Manager	AccountManager	Text label
+Project Type	ProjectType	Dropdown
+Implementation Type	ImplementationType	Dropdown
+Request Status	ProjectStatus	Dropdown
+2. Feasibility & Survey
+FNE Tracker Column	Power Apps Field	Control
+FES / Shortfall Ref	FESReference	Text input
+Site Survey Reference	SurveyReference	Text input
+OSP and Civil Required	CivilRequired	Dropdown
+Building Status	BuildingStatus	Dropdown
+Estimated Cost	EstimatedCost	Currency input
+3. Delivery & RFS Monitoring
+FNE Tracker Column	Power Apps Field	Control
+ExpectedRFSDate	ExpectedRFS	Date picker
+RFSBaselineDate	BaselineRFS	Date picker
+Implementation Start Date	ImplementationStart	Date picker
+Project Health	ProjectHealth	Status indicator
+Current Blocker	CurrentBlocker	Multiline text
+WO Number	WorkOrderNumber	Text input
+Additional fields to verify in FNE2:
+•	ECD
+•	Actual RFS
+•	FES completion date
+•	Last progress update
+These are essential for your KPI calculations.
+________________________________________
+4. Power Apps Configuration
+A. Connect the SharePoint List
+In Power Apps Studio:
+1.	Open FNE Operations Hub.
+2.	Select Data → Add data.
+3.	Select SharePoint.
+4.	Enter the SharePoint site containing FNE2.
+5.	Select GKLA FNE Tracker - FNE2.
+B. Create the Project Gallery
+Insert a vertical gallery named galFNEProjects.
+Set its Items property:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+'GKLA FNE Tracker - FNE2'
+C. Display Customer Name
+Assuming Customer Name is a text column:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+ThisItem.'Customer Name'
+D. Display Expected RFS
+Assuming ExpectedRFSDate is a date column:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+Text(
+ThisItem.ExpectedRFSDate,
+"dd mmm yyyy"
+)
+E. Display Project Health
+Assuming Project Health is a text column:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+ThisItem.'Project Health'
+If it is a SharePoint Choice column, use:
+powerfx isn’t fully supported. Syntax highlighting is based on JavaScript.
+ThisItem.'Project Health'.Value
+________________________________________
+5. KPI Calculation Mapping
+KPI	Required FNE2 Fields
+On-Time Project Delivery	Committed RFS, Actual RFS
+Feasibility SLA	Request Date, FES Completion Date
+Connected POI Conversion	Project Type, Conversion Status
+Progress Reporting Accuracy	Last Update, Required Fields
+Stakeholder Satisfaction	Separate feedback register
+Business Case Accuracy	Estimated Cost, Approved Cost
+Risk Management	Current Blocker, Escalation Status
+Documentation Compliance	As-Built, Handover Status
+For accurate reporting, KPI calculations should use clearly defined dates, eligibility rules, and approved targets.
+________________________________________
+6. Recommended Escalation Mapping
+I recommend keeping escalations in a separate SharePoint List called FNE Escalation Register.
+Field	Type
+ProjectReference	Text
+CustomerName	Text
+EscalationCategory	Choice
+Priority	Choice
+AssignedTo	Person
+EscalationDate	Date
+TargetResolutionDate	Date
+Status	Choice
+CurrentBlocker	Multiline text
+ActionRequired	Multiline text
+ResolutionDate	Date
+Link each escalation to the FNE2 project using its unique project reference.
+This avoids overwriting existing project information and allows multiple escalations against the same project.
+________________________________________
+7. Recommended Power Apps Screens
+Screen	Purpose
+scrDashboard	Overall FNE performance
+scrProjects	Search and filter FNE2 projects
+scrProjectDetails	View project information
+scrProjectUpdate	Update authorized project fields
+scrEscalations	Create and monitor escalations
+scrKPIDashboard	Monitor Specialist and Team Leader KPIs
+Next Step: Verify the Actual FNE2 Columns
+To complete the mapping accurately:
+1.	Open GKLA FNE Tracker - FNE2 in SharePoint.
+2.	Select Settings → List settings.
+3.	Open the Columns section.
+4.	Share a screenshot of the column list, or provide the direct SharePoint List URL.
+With that information, I can produce the exact Power Apps field mapping, including:
+•	Correct SharePoint internal column names
+•	Text, Choice, Person and Date field handling
+•	Ready-to-use Power Fx formulas
+•	Project status and ECD/RFS calculations
+•	KPI and escalation relationships
+My recommendation: First complete the FNE2 project mapping, then connect the KPI and escalation modules. This keeps the existing tracker as the single source of truth and avoids duplicate project updates.
+Sources
+how to create in html
+Husham, you can create the FNE KPI & Escalation Monitoring Portal using HTML, CSS and JavaScript, then link it to your GKLA FNE SharePoint.
+I've already created an HTML prototype for you.
+1. Download the HTML Portal
+📥Download FNE KPI & Escalation Portal
+The portal includes:
+•	📊 Dashboard: Project and escalation overview
+•	🎯 KPI Monitoring: Targets versus actual achievement
+•	🚨 Escalation Register: Issues, priorities, owners and deadlines
+•	📋 Project Tracking: FES, ECD and RFS dates
+•	📥 Export: Download project, KPI and escalation records
+2. How to Open the HTML Portal
+1.	Download the HTML file.
+2.	Save it on your computer.
+3.	Right-click the file.
+4.	Select Open with → Microsoft Edge.
+5.	The portal will open in your browser.
+You can add project records, KPI results and escalations.
+Note: This prototype stores information locally in your browser. It does not yet retrieve live data from FNE2.
+3. How to Edit the HTML
+1.	Right-click the downloaded file.
+2.	Select Open with → Notepad or Visual Studio Code.
+3.	Edit the HTML, CSS or JavaScript.
+4.	Save the file.
+5.	Refresh Microsoft Edge to view your changes.
+4. How to Connect HTML to FNE2
+For live SharePoint integration, the recommended architecture is:
+HTML Portal → JavaScript → Microsoft Graph API → SharePoint FNE2 List
+You will need:
+1.	The exact FNE2 SharePoint site URL.
+2.	The FNE2 List ID.
+3.	Microsoft Entra ID application registration.
+4.	Microsoft Graph authentication using MSAL.
+5.	Appropriate SharePoint permissions.
+For example, Microsoft Graph can retrieve SharePoint List records using:
+const siteId = "YOUR_SITE_ID";
+const listId = "YOUR_FNE2_LIST_ID";
+ 
+async function loadFNEProjects(accessToken) {
+const response = await fetch(
+`https://graph.microsoft.com/v1.0/sites/${siteId}/lists/${listId}/items?expand=fields`,
+{
+headers: {
+Authorization: `Bearer ${accessToken}`
+}
+}
+);
+ 
+if (!response.ok) {
+throw new Error(`SharePoint request failed: ${response.status}`);
+}
+ 
+return await response.json();
+}
+This example requires a valid access token obtained through Microsoft Entra authentication. It is not a complete authentication implementation.
+5. How to Add the Portal to SharePoint
+Open your existing site:
+GKLA FNE Team SharePoint
+For production deployment, I recommend hosting the HTML application through an approved internal web hosting service, then adding its URL to the SharePoint navigation.
+SharePoint Online does not generally support running arbitrary JavaScript directly inside modern SharePoint pages.
+For an application embedded directly within SharePoint, use either:
+•	Power Apps web part: Easier to maintain and integrate with Microsoft Lists.
+•	SharePoint Framework (SPFx): Better when you want a fully customized HTML/JavaScript experience.
+My Recommendation
+For your FNE team, I recommend SPFx if you specifically want an HTML-based portal, or Power Apps if you prefer a low-code solution.
+Both can use FNE2 as the authoritative project data source.
+One question: Do you want me to build the next HTML version with a professional dashboard, project search, KPI charts and escalation management, designed specifically for your FNE2 tracker?
