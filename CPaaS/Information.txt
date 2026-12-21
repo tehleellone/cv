@@ -1,0 +1,246 @@
+
+ 	Tehleel Lone
+Sales Operations Specialist
+Enterprise Sales 
+Mob: 	+971561959567
+Email: 	Tehleel.Lone@du.ae
+
+
+
+Emirates Integrated Telecommunications Company, PJSC. P.O.Box 502666, Dubai, U.A.E.
+ 
+ 
+ 
+ 
+
+
+ 
+
+Give tomorrow a better chance, think before you print
+This email and any attachments contain confidential information. You must not read, print, copy, store, or otherwise use them unless you are the intended recipient. If you have received them in error, please delete them and contact du. Without exception, du does not enter into any agreement through email communications and nothing in this email shall be construed or interpreted as binding du or creating any obligation (whether financial or otherwise) for du. You should check attachments for viruses before opening. Please note that email communications may be monitored in accordance with the laws of the United Arab Emirates. Commercial License No.576513; Commercial Registration No. 77967 
+From: Abdulrahman Alserkal <Abdulrahman.Alserkal@du.ae> 
+Sent: Friday, 11 December 2026 9:23 AM
+To: Tehleel Lone <Tehleel.Lone@du.ae>
+Subject: FW: CPaaS Sales & Pre Sales Process Alignment
+
+Dear Tehleel, I need you to please create this SharePoint please.
+
+
+
+ 	Abdulrahman Alserkal
+Senior Director Project Management & Sales Operations
+Enterprise Sales 
+Tel: 	+97143914014
+Mob: 	+971556068808
+Email: 	Abdulrahman.Alserkal@du.ae
+
+
+
+Emirates Integrated Telecommunications Company, PJSC. P.O.Box 502666, Dubai, U.A.E.
+ 
+ 
+ 
+ 
+
+
+ 
+Give tomorrow a better chance, think before you print
+This email and any attachments contain confidential information. You must not read, print, copy, store, or otherwise use them unless you are the intended recipient. If you have received them in error, please delete them and contact du. Without exception, du does not enter into any agreement through email communications and nothing in this email shall be construed or interpreted as binding du or creating any obligation (whether financial or otherwise) for du. You should check attachments for viruses before opening. Please note that email communications may be monitored in accordance with the laws of the United Arab Emirates. Commercial License No.576513; Commercial Registration No. 77967 
+From: Abdulrahman Alserkal 
+Sent: Tuesday, 8 December 2026 12:14 PM
+To: Mohamed Serageldin Ismael <Mohamed.Serageldin1@du.ae>; Zurnadzhian, Ashot <Ashot.Zurnadzhian@kearney.com>; Ali Qazi <Qazi.Khalid@du.ae>; Mohamed ElKhatib <Mohamed.ElKhatib@du.ae>; Rajib Parvez <Rajib.Parvez1@du.ae>; Yazan Shalab <Yazan.Shalab@du.ae>; Tehleel Lone <Tehleel.Lone@du.ae>; Raees Nawaz <Raees.Nawaz2@du.ae>
+Cc: Elshan Soltanov <Elshan.Soltanov@du.ae>; Rawan Alalool <Rawan.Alalool@du.ae>
+Subject: RE: CPaaS Sales & Pre Sales Process Alignment
+
+Hi Mohamed,
+
+Thank you for sharing the minutes.
+
+I confirm the two action items assigned to me, with the following updates:
+
+1. Short Code Allocation SharePoint
+I confirm that I will manage this from our side. Tehleel from my team will lead the setup and coordination.
+He will need a few days before taking this forward, as he is currently managing a significant backlog of other requirements. Once available, he will reach out to Ali to align on the SharePoint requirements, including the required functionality, process, and access permissions.
+
+2. L10 Creation on BSCS
+I confirm that the Sales Back Office team can create the L10 on BSCS.
+This will, of course, be subject to all existing processes, rules, and requirements, including the submission of the necessary documentation, approvals, and any other applicable prerequisites.
+
+
+Regards,
+
+
+
+
+From: Mohamed Serageldin Ismael <Mohamed.Serageldin1@du.ae> 
+Sent: Tuesday, 8 December 2026 12:01 PM
+To: Abdulrahman Alserkal <Abdulrahman.Alserkal@du.ae>; Zurnadzhian, Ashot <Ashot.Zurnadzhian@kearney.com>; Ali Qazi <Qazi.Khalid@du.ae>; Mohamed ElKhatib <Mohamed.ElKhatib@du.ae>; Rajib Parvez <Rajib.Parvez1@du.ae>
+Cc: Elshan Soltanov <Elshan.Soltanov@du.ae>; Rawan Alalool <Rawan.Alalool@du.ae>
+Subject: RE: CPaaS Sales & Pre Sales Process Alignment
+
+Dear All,
+Thank you for joining today's meeting. Here are the minutes and agreed action points.
+Agreed Points
+1.	Short code allocation: 
+o	The Product team will allocate short codes to the Solution Manager on a monthly basis.
+o	The Pre-Sales Solution Manager will assign short codes to the Account Managers.
+2.	SharePoint: Short code allocation will be managed through a SharePoint list owned by Abdulrahman Alserkal We still need to align with him on how the SharePoint will be set up.
+3.	MT-only and IP whitelisting requests (open point): We need confirmation from the Sales Back Office team that they can: 
+o	Create the [L10 – to confirm] on BSCS for MT-only requests.
+o	If confirmed will assign to them Raising an HPSM TT for MT only / IP requests.
+4.	Customer configuration and support: After the Fulfillment team confirms that REST API and SMPP have been activated, the Delivery Solution Manager  will handle the customer's configuration, troubleshooting and support.
+5.	Handover to PSD: Once everything is complete, the Pre-Sales Solution Manager will tell PSD that the customer is fully activated, and PSD will take over from there.
+6.	Delivery Solution Manager  & Solution manager managed by Abdulrahman Alserkal
+Action Items
+#	Action	Owner
+1	Create the short code allocation SharePoint and share it	Abdulrahman Alserkal
+2	Share the training schedule	Ashot
+3	Confirm that Sales Back Office will create the [L10 – to confirm] on BSCS 	Abdulrahman Alserkal
+4	Share the updated end-to-end flow by end of day today once all open point confirmed	Serag
+Please let me know if I've missed anything or if something needs correcting.
+Note: Please confirm Today ASAP
+Thanks & Regards,
+
+-----Original Appointment-----
+From: Mohamed Serageldin Ismael 
+Sent: Monday, December 7, 2026 10:45 AM
+To: Abdulrahman Alserkal; Zurnadzhian, Ashot; Ali Qazi; Mohamed ElKhatib; Rajib Parvez
+Cc: Elshan Soltanov; Rawan Alalool
+Subject: CPaaS Sales & Pre Sales Process Alignment
+When: Tuesday, December 8, 2026 11:00 AM-12:00 PM (UTC+04:00) Abu Dhabi, Muscat.
+Where: Microsoft Teams Meeting
+
+Dear Team,
+
+Kindly accept the meeting as to align on the sales and presales process for CPaaS.
+
+Thanks, 
+
+
+ 	Tehleel Lone
+Sales Operations Specialist
+Enterprise Sales 
+Mob: 	+971561959567
+Email: 	Tehleel.Lone@du.ae
+
+
+
+Emirates Integrated Telecommunications Company, PJSC. P.O.Box 502666, Dubai, U.A.E.
+ 
+ 
+ 
+ 
+
+
+ 
+
+Give tomorrow a better chance, think before you print
+This email and any attachments contain confidential information. You must not read, print, copy, store, or otherwise use them unless you are the intended recipient. If you have received them in error, please delete them and contact du. Without exception, du does not enter into any agreement through email communications and nothing in this email shall be construed or interpreted as binding du or creating any obligation (whether financial or otherwise) for du. You should check attachments for viruses before opening. Please note that email communications may be monitored in accordance with the laws of the United Arab Emirates. Commercial License No.576513; Commercial Registration No. 77967 
+From: Khalid Abujamhoor Muslmani <Khalid.Muslmani@du.ae> 
+Sent: Friday, 11 December 2026 3:18 PM
+To: Tehleel Lone <Tehleel.Lone@du.ae>; Atif Muhammad <Atif.Muhammad@du.ae>
+Cc: Abdulrahman Alserkal <Abdulrahman.Alserkal@du.ae>; Ali Qazi <Qazi.Khalid@du.ae>
+Subject: RE: CPaaS Sharepoint 
+
+Hi @Tehleel Lone,
+
+Thank you for your time.
+
+As discussed, please provide sharepoint access to the following people:
+
+Me (khalid.muslmani@du.ae)
+@Atif Muhammad (Atif.Muhammad@du.ae)
+@Ali Qazi (Qazi.Khalid@du.ae)
+
+Kind regards,
+
+ 	Khalid Muslmani
+Manager Mobility Products
+Products 
+Mob: 	+971554009985
+Email: 	Khalid.Muslmani@du.ae
+
+
+
+Emirates Integrated Telecommunications Company, PJSC. P.O.Box 502666, Dubai, U.A.E.
+ 
+ 
+ 
+ 
+
+
+ 
+
+Give tomorrow a better chance, think before you print
+This email and any attachments contain confidential information. You must not read, print, copy, store, or otherwise use them unless you are the intended recipient. If you have received them in error, please delete them and contact du. Without exception, du does not enter into any agreement through email communications and nothing in this email shall be construed or interpreted as binding du or creating any obligation (whether financial or otherwise) for du. You should check attachments for viruses before opening. Please note that email communications may be monitored in accordance with the laws of the United Arab Emirates. Commercial License No.576513; Commercial Registration No. 77967 
+From: Khalid Abujamhoor Muslmani 
+Sent: Friday, 11 December 2026 11:13 AM
+To: Ali Qazi <Qazi.Khalid@du.ae>; Tehleel Lone <Tehleel.Lone@du.ae>
+Cc: Abdulrahman Alserkal <Abdulrahman.Alserkal@du.ae>; Atif Muhammad <Atif.Muhammad@du.ae>
+Subject: RE: CPaaS Sharepoint 
+
+Hi @Tehleel Lone,
+
+Let me know what time is suitable for us to connect, thank you.
+
+Kind regards,
+
+From: Ali Qazi <Qazi.Khalid@du.ae> 
+Sent: Friday, 11 December 2026 11:05 AM
+To: Tehleel Lone <Tehleel.Lone@du.ae>; Khalid Abujamhoor Muslmani <Khalid.Muslmani@du.ae>
+Cc: Abdulrahman Alserkal <Abdulrahman.Alserkal@du.ae>; Atif Muhammad <Atif.Muhammad@du.ae>
+Subject: RE: CPaaS Sharepoint 
+
++Khalid Abujamhoor Muslmani
+
+Hi @Tehleel Lone
+
+Khalid will work with you on this. 
+
+Regards.
+
+ 	Ali Qazi
+Manager Mobility Products (M2M & Postpaid)
+Products 
+Mob: 	+971559533507
+Email: 	Qazi.Khalid@du.ae
+
+
+
+Emirates Integrated Telecommunications Company, PJSC. P.O.Box 502666, Dubai, U.A.E.
+ 
+ 
+ 
+ 
+
+
+ 
+
+Give tomorrow a better chance, think before you print
+This email and any attachments contain confidential information. You must not read, print, copy, store, or otherwise use them unless you are the intended recipient. If you have received them in error, please delete them and contact du. Without exception, du does not enter into any agreement through email communications and nothing in this email shall be construed or interpreted as binding du or creating any obligation (whether financial or otherwise) for du. You should check attachments for viruses before opening. Please note that email communications may be monitored in accordance with the laws of the United Arab Emirates. Commercial License No.576513; Commercial Registration No. 77967 
+From: Tehleel Lone <Tehleel.Lone@du.ae> 
+Sent: Friday, 11 December 2026 10:50 AM
+To: Ali Qazi <Qazi.Khalid@du.ae>
+Cc: Abdulrahman Alserkal <Abdulrahman.Alserkal@du.ae>
+Subject: CPaaS Sharepoint 
+
+Dear Ali,
+Hope you are doing well.
+I will be coordinating the Short Code Allocation SharePoint setup and would like to connect with you to understand the requirements, workflow, and access permissions.
+Kindly share your availability for a brief discussion.
+Best regards,
+
+
+
+LAtest EMail.
+
+
+Dear All,
+
+Thank you for our meeting today Kindly check the attached SharePoint concept , I created as to start update on this.
+
+@Tehleel Lone we can meet tom. morning as to discuss this
+
+@all Please share your thoughts if any updates needed.
+
+Thanks, 
