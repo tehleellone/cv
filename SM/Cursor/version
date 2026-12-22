@@ -1,164 +1,259 @@
-5.16541 · GARTNER GULF FZ-LLC
+Item Version History
+5.42797 · DUBAI MULTI COMMODITIES CENTRE AUTHORITY
 Track who changed what and when — same data as SharePoint version history
 ×
-22.0
+33.0
 Current version
 Modified by Tehleel Lone
-22 Dec 2026, 14:49
+22 Dec 2026, 14:43
 Field	Value
-Assignment Date	4/11/2026
-21.0
+Assignment Date	3/8/2026
+32.0
 Previous version
-Modified by Varun Joshi
-21 Dec 2026, 13:32
-No tracked field changes in this version.
-20.0
-Previous version
-Modified by Varun Joshi
-07 Dec 2026, 12:45
+Modified by Ajesh Vijaya
+14 Dec 2026, 11:07
 Field	Value
-Nov-26	د.إ.‏ 90,058.59
-19.0
+Nov-26	د.إ.‏ 129,765.00
+31.0
 Previous version
-Modified by Varun Joshi
-04 Nov 2026, 11:32
+Modified by Ajesh Vijaya
+15 Nov 2026, 14:31
 Field	Value
-Oct-26	د.إ.‏ 95,318.25
-18.0
+Oct-26	د.إ.‏ 123,728.00
+30.0
 Previous version
-Modified by Varun Joshi
-12 Oct 2026, 16:58
+Modified by Ajesh Vijaya
+20 Oct 2026, 12:46
 Field	Value
-Account Type	Non-Government
+Account Type	Government
 Segment	GLK
 Account Type	—
-17.0
+29.0
 Previous version
-Modified by Varun Joshi
-08 Oct 2026, 16:38
+Modified by Ajesh Vijaya
+18 Oct 2026, 13:42
 Field	Value
-POC Name	Eric Hoerl
-Sep-26	د.إ.‏ 126,146.03
-16.0
+Sep-26	د.إ.‏ 124,626.12
+28.0
 Previous version
-Modified by Varun Joshi
-08 Sept 2026, 17:51
+Modified by Ajesh Vijaya
+30 Sept 2026, 22:53
 Field	Value
-Aug-26	د.إ.‏ 107,207.63
-15.0
+Aug-26	د.إ.‏ 129,768.00
+27.0
 Previous version
-Modified by Varun Joshi
-18 Aug 2026, 14:38
-No tracked field changes in this version.
-14.0
-Previous version
-Modified by Varun Joshi
-18 Aug 2026, 14:33
+Modified by Ajesh Vijaya
+06 Aug 2026, 10:52
 Field	Value
-Technical POC Name	Eric Hoerl
-Technical POC Email	eric.hoerl@gartner.com
-Technical POC Contact	+971528201954
-13.0
+Jul-26	د.إ.‏ 122,883.00
+26.0
 Previous version
-Modified by Varun Joshi
-12 Aug 2026, 13:19
-No tracked field changes in this version.
-12.0
-Previous version
-Modified by Varun Joshi
-06 Aug 2026, 14:52
+Modified by Ajesh Vijaya
+06 Aug 2026, 10:37
 Field	Value
 RNPS Eligibility	Yes
 RNPS POC	Primary
+Reason for RNPS not Eligible	—
 RNPS Eligibility	—
 RNPS POC	—
-11.0
+Reason for RNPS not Eligible	—
+25.0
 Previous version
-Modified by Varun Joshi
-06 Aug 2026, 14:50
+Modified by Tehleel Lone
+03 Aug 2026, 16:14
 Field	Value
-Jul-26	د.إ.‏ 128,092.77
-10.0
+RNPS Eligibility	No
+RNPS POC	—
+Reason for RNPS not Eligible	not eligible
+RNPS Eligibility	—
+RNPS POC	—
+Reason for RNPS not Eligible	—
+24.0
 Previous version
-Modified by Varun Joshi
-13 Jul 2026, 10:48
+Modified by Ubaid Mir
+03 Aug 2026, 15:54
 Field	Value
-Jun-26	د.إ.‏ 97,089.00
-9.0
+RNPS POC	Secondary
+RNPS POC	—
+23.0
 Previous version
-Modified by Varun Joshi
-29 Jun 2026, 13:16
+Modified by Ubaid Mir
+03 Aug 2026, 15:54
 Field	Value
-Secondary Service Manager	Yasmin Ahmed
-8.0
+RNPS POC	Technical
+RNPS POC	—
+22.0
 Previous version
-Modified by Varun Joshi
-29 Jun 2026, 13:10
+Modified by Ubaid Mir
+03 Aug 2026, 15:46
 Field	Value
-Technical POC Name	NA
-Technical POC Email	NA
-Technical POC Contact	NA
-7.0
+RNPS POC	Secondary
+RNPS POC	—
+21.0
 Previous version
-Modified by Varun Joshi
-29 Jun 2026, 13:10
+Modified by Ubaid Mir
+30 Jul 2026, 17:12
+Field	Value
+RNPS Eligibility	Yes
+RNPS POC	Primary
+Reason for RNPS not Eligible	—
+RNPS Eligibility	—
+RNPS POC	—
+Reason for RNPS not Eligible	—
+20.0
+Previous version
+Modified by Tehleel Lone
+30 Jul 2026, 16:03
+Field	Value
+RNPS Eligibility	No
+Reason for RNPS not Eligible	test
+RNPS Eligibility	—
+Reason for RNPS not Eligible	—
+19.0
+Previous version
+Modified by Ajesh Vijaya
+22 Jul 2026, 12:19
 Field	Value
 Secondary POC Name	NA
 Secondary POC Email	NA
 Secondary POC Contact	NA
+Technical POC Name	Prakash Kanann
+Technical POC Email	Prakash.Kannan@pcfc.ae
+Technical POC Contact	056N6812666
+18.0
+Previous version
+Modified by Tehleel Lone
+21 Jul 2026, 15:58
+Field	Value
+POC Name	Prakash Kanann
+Secondary POC Name	abcdee
+Secondary POC Email	abcdeeee
+Secondary POC Contact	abcdeeee
+Technical POC Name	aa
+Technical POC Email	bb
+Technical POC Contact	cc
+17.0
+Previous version
+Modified by Tehleel Lone
+21 Jul 2026, 15:51
+Field	Value
+Secondary POC Name	abcd
+Secondary POC Email	abcd
+Secondary POC Contact	abcd
+16.0
+Previous version
+Modified by Ajesh Vijaya
+14 Jul 2026, 11:59
+Field	Value
+Jun-26	د.إ.‏ 125,642.00
+15.0
+Previous version
+Modified by Ubaid Mir
+30 Jun 2026, 11:51
+Field	Value
+Secondary Service Manager	—
+14.0
+Previous version
+Modified by Ubaid Mir
+26 Jun 2026, 15:00
+Field	Value
+Secondary Service Manager	Aadarsh Kusumapally
+13.0
+Previous version
+Modified by Ubaid Mir
+26 Jun 2026, 15:00
+Field	Value
+Secondary Service Manager	—
+12.0
+Previous version
+Modified by Tehleel Lone
+26 Jun 2026, 12:49
+Field	Value
+Secondary Service Manager	Ahmed Talaat
+11.0
+Previous version
+Modified by Tehleel Lone
+26 Jun 2026, 12:49
+Field	Value
+Secondary Service Manager	—
+10.0
+Previous version
+Modified by Tehleel Lone
+26 Jun 2026, 12:29
+Field	Value
+Secondary Service Manager	Aadarsh Kusumapally
+9.0
+Previous version
+Modified by Ajesh Vijaya
+25 Jun 2026, 16:04
+Field	Value
+Technical POC Name	NA
+Technical POC Email	NA
+Technical POC Contact	NA
+8.0
+Previous version
+Modified by Ajesh Vijaya
+25 Jun 2026, 16:03
+Field	Value
+Secondary POC Name	NA
+Secondary POC Email	NA
+Secondary POC Contact	NA
+7.0
+Previous version
+Modified by Tehleel Lone
+13 Jun 2026, 16:04
+Field	Value
+RNPS Eligibility	Yes
+RNPS Eligibility	—
 6.0
 Previous version
-Modified by Varun Joshi
-24 Jun 2026, 09:57
+Modified by Ajesh Vijaya
+08 Jun 2026, 10:30
 Field	Value
-May-26	د.إ.‏ 101,615.42
+May-26	د.إ.‏ 132,627.32
 5.0
 Previous version
-Modified by Varun Joshi
-11 May 2026, 18:44
+Modified by Ajesh Vijaya
+11 May 2026, 17:39
 Field	Value
-Apr-26	د.إ.‏ 90,608.80
+Apr-26	د.إ.‏ 123,697.97
 4.0
 Previous version
-Modified by Varun Joshi
-14 Apr 2026, 18:52
+Modified by Ajesh Vijaya
+15 Apr 2026, 16:45
 Field	Value
-Jan-26	د.إ.‏ 38,051.69
-Feb-26	د.إ.‏ 71,942.71
-Mar-26	د.إ.‏ 66,876.44
+Mar-26	د.إ.‏ 107,872.03
 3.0
 Previous version
 Modified by Haidy El Shenawy
-13 Apr 2026, 18:17
+13 Apr 2026, 20:46
 Field	Value
 Service Required	True
 Service Required	—
 2.0
 Previous version
-Modified by Varun Joshi
-13 Apr 2026, 11:55
+Modified by Ajesh Vijaya
+27 Mar 2026, 18:25
 Field	Value
-Jan-26	د.إ.‏ 84,860.85
-Feb-26	د.إ.‏ 118,748.31
-Mar-26	د.إ.‏ 113,696.39
+Feb-26	د.إ.‏ 97,173.00
 1.0
 Previous version
 Modified by Ubaid Mir
-12 Feb 2026, 10:45
+12 Feb 2026, 10:31
 Field	Value
-Account Code	5.16541
+Account Code	5.42797
 Team	DSM
-Customer Name	GARTNER GULF FZ-LLC
-POC Name	Eric Hoerl
-POC Email ID	eric.hoerl@gartner.com
-POC Contact No	971528201954
-Line Manager	Mohammed Mansab Said Sheikh
-Service Manager	Varun Joshi
-Account Manager	Ahmad Ozdamir
-Account Director	Muhammad Shahzad Hasan
-Oct-25	د.إ.‏ 77,506.49
-Nov-25	د.إ.‏ 87,161.00
-Dec-25	د.إ.‏ 100,690.45
-Parent Code	5.16541
+Customer Name	DUBAI MULTI COMMODITIES CENTRE AUTHORITY
+POC Name	Prakash Kanan
+POC Email ID	Prakash.Kannan@pcfc.ae
+POC Contact No	971566812666
+Line Manager	Anood Al Marama
+Service Manager	Ajesh Vijaya
+Account Manager	Abdel Azim Sharabati
+Account Director	Mazen Adem
+Oct-25	د.إ.‏ 93,295.40
+Nov-25	د.إ.‏ 84,338.30
+Dec-25	د.إ.‏ 84,204.74
+Parent Code	5.42797
 Request Status	OnBoarded
 Team	—
