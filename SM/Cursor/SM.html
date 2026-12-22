@@ -5774,23 +5774,28 @@ function computeLMRNPS(rnpsGrouped) {
         }
 
         async function smLoadAssignmentVersionSnapshots(itemId) {
-            var rest = await smFetchRestVersionsForAssignment(itemId);
-            if (!rest.length) return [];
+            var html = await smFetchVersionsPageHtml(itemId);
+            var entries = smParseVersionsPageHtml(html);
+            if (!entries.length) {
+                entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
+            }
+            if (!entries.length) return [];
             var guid = await smGetListGuid();
             var teamSoap = await smSoapGetFieldVersions(guid, itemId, 'Team');
             var asgSoap = await smSoapGetFieldVersions(guid, itemId, 'Assignment_Date');
             if (!teamSoap.length) return [];
             var teamMap = smSoapValueMap(teamSoap);
             var asgMap = smSoapValueMap(asgSoap);
-            var ordered = rest.map(function (v) {
+            var ordered = entries.map(function (entry) {
                 return {
-                    date: v.Created,
-                    label: smNormVersionKey(v.VersionLabel)
+                    date: entry.created,
+                    label: smNormVersionKey(entry.versionLabel)
                 };
             }).sort(function (a, b) {
                 var da = smParseSpDate(a.date);
                 var db = smParseSpDate(b.date);
-                return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+                if (da && db) return da.getTime() - db.getTime();
+                return parseFloat(a.label) - parseFloat(b.label);
             });
             var team = '';
             var assignmentDate = '';
