@@ -3068,6 +3068,7 @@
                         <div class="table-section">
                             <div class="table-header">
                                 <h3 class="table-title"><i data-lucide="clipboard-list" style="width: 20px; height: 20px; display: inline-block; vertical-align: left; margin-right: 8px;"></i>Detailed Account Information</h3>
+                                <span id="smAssignmentBackfillStatus" style="font-size:12px;color:var(--t3);margin-left:8px;"></span>
                                 <div class="table-actions">
                                     <select class="filter-select" id="transferStatusFilterMain" onchange="applyTransferFilter()" style="width:auto;font-size:12px;">
                                         <option value="">All Accounts</option>
@@ -5304,7 +5305,25 @@ function computeLMRNPS(rnpsGrouped) {
             if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
             var s = String(val).trim();
             var m = s.match(/\/Date\((-?\d+)\)\//);
-            var d = m ? new Date(parseInt(m[1], 10)) : new Date(s);
+            if (m) {
+                var dm = new Date(parseInt(m[1], 10));
+                return isNaN(dm.getTime()) ? null : dm;
+            }
+            var dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i);
+            if (dmy) {
+                var day = parseInt(dmy[1], 10);
+                var month = parseInt(dmy[2], 10) - 1;
+                var year = parseInt(dmy[3], 10);
+                var hour = parseInt(dmy[4] || '0', 10);
+                var minute = parseInt(dmy[5] || '0', 10);
+                var second = parseInt(dmy[6] || '0', 10);
+                var ap = (dmy[7] || '').toUpperCase();
+                if (ap === 'PM' && hour < 12) hour += 12;
+                if (ap === 'AM' && hour === 12) hour = 0;
+                var dmyDate = new Date(year, month, day, hour, minute, second);
+                return isNaN(dmyDate.getTime()) ? null : dmyDate;
+            }
+            var d = new Date(s);
             return isNaN(d.getTime()) ? null : d;
         }
 
@@ -5354,9 +5373,22 @@ function computeLMRNPS(rnpsGrouped) {
             return team;
         }
 
+        function smNormVersionKey(label) {
+            var n = parseFloat(String(label || '').replace(',', '.'));
+            return isNaN(n) ? String(label || '').trim() : n.toFixed(1);
+        }
+
+        function smSortTeamSnapshots(rows) {
+            return (rows || []).slice().sort(function (a, b) {
+                var da = smParseSpDate(a && a.date);
+                var db = smParseSpDate(b && b.date);
+                return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+            });
+        }
+
         async function smFetchRestVersionsForAssignment(itemId) {
             var base = SP_URL + "/_api/web/lists/getbytitle('" + SP_LIST + "')/items(" + itemId + ")/versions";
-            var res = await fetch(base + "?$select=Created,VersionLabel,Team", {
+            var res = await fetch(base + "?$select=ID,Created,VersionLabel,Team", {
                 headers: { 'Accept': 'application/json;odata=verbose' },
                 credentials: 'include'
             });
@@ -5439,6 +5471,58 @@ function computeLMRNPS(rnpsGrouped) {
             return smAssignmentDateFromTeamSnapshots(rows);
         }
 
+        async function smSnapshotsFromSoapTeamHistory(itemId, restVersions) {
+            var guid = await smGetListGuid();
+            var soapRows = await smSoapGetTeamVersions(guid, itemId);
+            if (!soapRows.length) return [];
+            var dateByKey = {};
+            (restVersions || []).forEach(function (v) {
+                var key = smNormVersionKey(v.VersionLabel);
+                if (key) dateByKey[key] = v.Created;
+            });
+            return soapRows.map(function (s) {
+                var key = smNormVersionKey(s.versionLabel);
+                return { date: s.date || dateByKey[key] || '', team: s.team };
+            }).filter(function (r) { return !!r.date; });
+        }
+
+        async function smSnapshotsFromVersionFields(itemId, restVersions) {
+            if (typeof smFetchVersionFields !== 'function') return [];
+            var rows = [];
+            var versions = smSortTeamSnapshots((restVersions || []).map(function (v) {
+                return { date: v.Created, team: '', versionId: v.ID };
+            }));
+            for (var i = 0; i < versions.length; i++) {
+                var versionId = versions[i].versionId;
+                var team = '';
+                if (versionId) {
+                    try {
+                        var fields = await smFetchVersionFields(itemId, versionId);
+                        team = smNormTeamValue((fields && (fields.Team || fields.team)) || '');
+                    } catch (e) {}
+                }
+                rows.push({ date: versions[i].date, team: team });
+            }
+            return rows;
+        }
+
+        async function smSnapshotsFromVersionsPage(itemId) {
+            if (typeof smBuildItemHistoryFromVersionsPage !== 'function') return [];
+            var entries = await smBuildItemHistoryFromVersionsPage(itemId);
+            var ordered = (entries || []).slice().sort(function (a, b) {
+                return parseFloat(a.versionLabel) - parseFloat(b.versionLabel);
+            });
+            var prev = '';
+            var rows = [];
+            ordered.forEach(function (e) {
+                var teamChange = (e.changes || []).filter(function (c) { return c.label === 'Team'; })[0];
+                var team = teamChange ? smNormTeamValue(teamChange.newVal === '—' ? '' : teamChange.newVal) : prev;
+                rows.push({ date: e.created, team: team });
+                if (team) prev = team;
+            });
+            return rows;
+        }
+
         async function smResolveMissingAssignmentDate(row) {
             var itemId = row && row.spItemId;
             if (!itemId) return '';
@@ -5448,57 +5532,55 @@ function computeLMRNPS(rnpsGrouped) {
             } catch (e) {
                 restVersions = [];
             }
+
             if (restVersions.length) {
-                var restRows = restVersions.map(function (v) {
+                var restRows = smSortTeamSnapshots(restVersions.map(function (v) {
                     return { date: v.Created, team: smTeamFromVersionRow(v) };
-                }).sort(function (a, b) {
-                    var da = smParseSpDate(a.date);
-                    var db = smParseSpDate(b.date);
-                    return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
-                });
-                var hasTeam = restRows.some(function (r) { return !!r.team; });
-                if (hasTeam) return smAssignmentDateFromTeamSnapshots(restRows);
+                }));
+                if (restRows.some(function (r) { return !!r.team; })) {
+                    var restDate = smAssignmentDateFromTeamSnapshots(restRows);
+                    if (restDate) return restDate;
+                }
                 try {
-                    var guid = await smGetListGuid();
-                    var soapRows = await smSoapGetTeamVersions(guid, itemId);
-                    if (soapRows.length) {
-                        var dateByLabel = {};
-                        restVersions.forEach(function (v) {
-                            var label = String(v.VersionLabel || '').replace(',', '.').trim();
-                            if (label) dateByLabel[label] = v.Created;
-                        });
-                        var joined = soapRows.map(function (s) {
-                            return { date: s.date || dateByLabel[s.versionLabel] || '', team: s.team };
-                        }).filter(function (r) { return !!r.date; })
-                          .sort(function (a, b) {
-                              var da = smParseSpDate(a.date);
-                              var db = smParseSpDate(b.date);
-                              return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
-                          });
-                        var soapDate = smAssignmentDateFromTeamSnapshots(joined);
-                        if (soapDate) return soapDate;
-                    }
+                    var soapRows = await smSnapshotsFromSoapTeamHistory(itemId, restVersions);
+                    var soapDate = smAssignmentDateFromTeamSnapshots(smSortTeamSnapshots(soapRows));
+                    if (soapDate) return soapDate;
                 } catch (soapErr) {}
+                try {
+                    var fieldRows = await smSnapshotsFromVersionFields(itemId, restVersions);
+                    var fieldDate = smAssignmentDateFromTeamSnapshots(smSortTeamSnapshots(fieldRows));
+                    if (fieldDate) return fieldDate;
+                } catch (fieldErr) {}
             } else {
                 try {
-                    var guidOnly = await smGetListGuid();
-                    var soapOnly = await smSoapGetTeamVersions(guidOnly, itemId);
-                    var dated = soapOnly.filter(function (s) { return !!s.date; })
-                        .map(function (s) { return { date: s.date, team: s.team }; })
-                        .sort(function (a, b) {
-                            var da = smParseSpDate(a.date);
-                            var db = smParseSpDate(b.date);
-                            return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
-                        });
-                    var soapOnlyDate = smAssignmentDateFromTeamSnapshots(dated);
+                    var soapOnly = await smSnapshotsFromSoapTeamHistory(itemId, []);
+                    var soapOnlyDate = smAssignmentDateFromTeamSnapshots(smSortTeamSnapshots(soapOnly));
                     if (soapOnlyDate) return soapOnlyDate;
                 } catch (soapOnlyErr) {}
             }
+
             try {
-                return await smAssignmentDateFromAccountHistory(row.code);
-            } catch (histErr) {
-                return '';
+                var pageRows = await smSnapshotsFromVersionsPage(itemId);
+                var pageDate = smAssignmentDateFromTeamSnapshots(smSortTeamSnapshots(pageRows));
+                if (pageDate) return pageDate;
+            } catch (pageErr) {}
+
+            try {
+                var histDate = await smAssignmentDateFromAccountHistory(row.code);
+                if (histDate) return histDate;
+            } catch (histErr) {}
+
+            if (restVersions.length) {
+                var oldest = smSortTeamSnapshots(restVersions.map(function (v) {
+                    return { date: v.Created, team: row.team || 'Team' };
+                }))[0];
+                var oldestDate = oldest && smParseSpDate(oldest.date);
+                if (oldestDate) return oldestDate.toISOString();
             }
+
+            var created = smParseSpDate(row.created);
+            if (created) return created.toISOString();
+            return '';
         }
 
         async function smGetAssignmentBackfillDigest() {
@@ -5530,6 +5612,19 @@ function computeLMRNPS(rnpsGrouped) {
             await Promise.all(workers);
         }
 
+        function smSetAssignmentBackfillStatus(text) {
+            var el = document.getElementById('smAssignmentBackfillStatus');
+            if (el) el.textContent = text || '';
+        }
+
+        function smRefreshAssignmentGrid() {
+            if (window.TSM_SE_ACTIVE && typeof window.tsmSeRenderTable === 'function') {
+                window.tsmSeRenderTable();
+            } else if (typeof renderTable === 'function') {
+                renderTable();
+            }
+        }
+
         async function smBackfillMissingAssignmentDates() {
             if (LOCAL_DEV_MODE) return;
             if (window._smAssignmentBackfillRunning) return;
@@ -5538,26 +5633,42 @@ function computeLMRNPS(rnpsGrouped) {
                 var rows = (ALL_DATA || []).filter(function (r) {
                     return r && r.spItemId && !r.assignmentDate;
                 });
-                if (!rows.length) return;
+                if (!rows.length) {
+                    smSetAssignmentBackfillStatus('');
+                    return;
+                }
+                smSetAssignmentBackfillStatus('Filling Assignment Date from Team history…');
                 var digest = await smGetAssignmentBackfillDigest();
                 var changed = 0;
+                var done = 0;
                 await smMapPool(rows, 4, async function (row) {
-                    if (row.assignmentDate) return;
+                    if (row.assignmentDate) {
+                        done++;
+                        return;
+                    }
                     var iso = '';
                     try { iso = await smResolveMissingAssignmentDate(row); } catch (e) { iso = ''; }
-                    if (!iso) return;
-                    row.assignmentDate = iso;
-                    row.assignmentDays = smAssignmentDaysPassed(iso);
-                    changed++;
-                    if (digest) {
-                        try {
-                            await smPatchListItem(row.spItemId, digest, { Assignment_Date: iso });
-                        } catch (saveErr) {}
+                    done++;
+                    if (iso) {
+                        row.assignmentDate = iso;
+                        row.assignmentDays = smAssignmentDaysPassed(iso);
+                        changed++;
+                        if (digest) {
+                            try {
+                                await smPatchListItem(row.spItemId, digest, { Assignment_Date: iso });
+                            } catch (saveErr) {}
+                        }
+                    }
+                    if (done === rows.length || done % 15 === 0) {
+                        smSetAssignmentBackfillStatus('Filling Assignment Date… ' + done + '/' + rows.length);
+                        smRefreshAssignmentGrid();
                     }
                 });
                 if (changed && typeof applyFilters === 'function') applyFilters();
+                smSetAssignmentBackfillStatus(changed ? '' : 'Assignment Date could not be filled from history.');
             } catch (err) {
                 console.warn('Assignment date backfill skipped:', err);
+                smSetAssignmentBackfillStatus('');
             } finally {
                 window._smAssignmentBackfillRunning = false;
             }
@@ -5585,7 +5696,7 @@ function computeLMRNPS(rnpsGrouped) {
                 "AccountType,RNPS_Eligibility,RNPS_POC,RNPS_Not_Eligible_Reason," +
                 smRevenueMonthSelectCsv() + "," +
                 "Request_x0020_Status,Request_x0020_Type,Reject_New_Account_Reason," +
-                "Segment,Account_Source,TSM_SE_ITEM_ID,Dashboard_Active,Assignment_Date&" +
+                "Segment,Account_Source,TSM_SE_ITEM_ID,Dashboard_Active,Assignment_Date,Created&" +
                 "$expand=Line_x0020_Manager,Service_x0020_Manager,Secondary_x0020_Service_x0020_Ma,Account_x0020_Manager,Account_x0020_Director&" +
                 "$top=10000";
 
@@ -5654,6 +5765,7 @@ function computeLMRNPS(rnpsGrouped) {
                     transferRequestDate: item.Transfer_Request_Date ? new Date(item.Transfer_Request_Date) : null,
                     assignmentDate: item.Assignment_Date || '',
                     assignmentDays: smAssignmentDaysPassed(item.Assignment_Date),
+                    created: item.Created || '',
                     pocName: item.POC_x0020_Name || '',
                     pocEmail: item.POC_x0020_Email_x0020_ID || '',
                     pocPhone: item.POC_x0020_Contact_x0020_No || '',
@@ -13663,7 +13775,7 @@ else if (sectionId === 'portalAnalyticsView') {
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/repeated-calls.js?v=1.9.24"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/rnps.js"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/semailbox.js"></script>
-  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse9"></script>
+  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse10"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup4"></script>
     <script>
     </script>
