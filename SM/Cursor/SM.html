@@ -5764,6 +5764,7 @@ function computeLMRNPS(rnpsGrouped) {
                 "Secondary_x0020_Service_x0020_Ma/Title,Secondary_x0020_Service_x0020_Ma/EMail," +
                 "Account_x0020_Manager/Title,Account_x0020_Manager/EMail," +
                 "Account_x0020_Director/Title,Account_x0020_Director/EMail," +
+                "Editor/Title," +
                 "POC_x0020_Name,POC_x0020_Email_x0020_ID,POC_x0020_Contact_x0020_No," +
                 "Secondary_x0020_POC_x0020_Name,Secondary_x0020_POC_x0020_Email,Secondary_x0020_POC_x0020_Contac," +
                 "Technical_x0020_POC_x0020_Name,Technical_x0020_POC_x0020_Email,Technical_x0020_POC_x0020_Contac," +
@@ -5771,7 +5772,7 @@ function computeLMRNPS(rnpsGrouped) {
                 smRevenueMonthSelectCsv() + "," +
                 "Request_x0020_Status,Request_x0020_Type,Reject_New_Account_Reason," +
                 "Segment,Account_Source,TSM_SE_ITEM_ID,Dashboard_Active,Assignment_Date,Created&" +
-                "$expand=Line_x0020_Manager,Service_x0020_Manager,Secondary_x0020_Service_x0020_Ma,Account_x0020_Manager,Account_x0020_Director&" +
+                "$expand=Line_x0020_Manager,Service_x0020_Manager,Secondary_x0020_Service_x0020_Ma,Account_x0020_Manager,Account_x0020_Director,Editor&" +
                 "$top=10000";
 
             const res = await fetch(url, {
@@ -5840,6 +5841,7 @@ function computeLMRNPS(rnpsGrouped) {
                     assignmentDate: item.Assignment_Date || '',
                     assignmentDays: smAssignmentDaysPassed(item.Assignment_Date),
                     created: item.Created || '',
+                    modifiedBy: item.Editor ? (item.Editor.Title || '') : '',
                     pocName: item.POC_x0020_Name || '',
                     pocEmail: item.POC_x0020_Email_x0020_ID || '',
                     pocPhone: item.POC_x0020_Contact_x0020_No || '',
@@ -9685,6 +9687,11 @@ if (window.TSM_SE_ACTIVE) {
                     }
                 })),
                 {
+                    field: 'modifiedBy',
+                    headerName: 'Modified By',
+                    width: 160
+                },
+                {
                     field: 'avg',
                     headerName: 'Avg Revenue',
                     width: 130,
@@ -10006,6 +10013,10 @@ ${USER_CONTEXT.userName}`
                     return col.getColDef();
                 });
             }
+
+            cols = cols.filter(function (col) {
+                return col.field !== 'modifiedBy';
+            });
 
             if (rnpsMode) {
                 cols = cols.filter(function (col) {
