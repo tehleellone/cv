@@ -1143,6 +1143,21 @@
             color: var(--t2)
         }
 
+        .sm-staff-lines {
+            margin-top: .5rem;
+            display: flex;
+            flex-direction: column;
+            gap: .28rem;
+        }
+        .sm-staff-line {
+            font-size: .68rem;
+            line-height: 1.35;
+            color: var(--t2);
+            font-weight: 600;
+        }
+        .sm-staff-line .sm-staff-ok { color: #10b981; font-weight: 800; }
+        .sm-staff-line .sm-staff-short { color: #ef4444; font-weight: 800; }
+
         .stat-col {
             display: flex;
             flex-direction: column;
@@ -7615,6 +7630,61 @@ if (role === 'Line Manager') {
             return v.toFixed(0);
         }
 
+        function smNormalizeMappingTeam(team) {
+            var t = String(team || '').trim().toUpperCase().replace(/[\s\-]+/g, '_');
+            if (t === 'TSMSE' || t === 'TSM_SE') return 'TSM_SE';
+            if (t === 'TSMME' || t === 'TSM_ME' || t === 'TSM') return 'TSM_ME';
+            if (t === 'DSM') return 'DSM';
+            return t;
+        }
+
+        function smMappingRowIsActive(row) {
+            var s = String(row && row.status || '').trim().toLowerCase();
+            if (!s) return true;
+            return !(s === 'inactive' || s === 'left' || s === 'resigned' || s === 'no' || s === 'exited');
+        }
+
+        function smCountMappedServiceManagers(teamKey) {
+            var seen = {};
+            (window.SM_MAPPING_DATA || SM_MAPPING_DATA || []).forEach(function (row) {
+                if (!smMappingRowIsActive(row)) return;
+                if (smNormalizeMappingTeam(row.team) !== teamKey) return;
+                var key = String(row.email || row.name || '').trim().toLowerCase();
+                if (key) seen[key] = true;
+            });
+            return Object.keys(seen).length;
+        }
+
+        function smStaffingLine(teamLabel, current, required) {
+            if (required == null) {
+                return '<div class="sm-staff-line">' + teamLabel + ': <b>' + current + '</b> in Account Mapping</div>';
+            }
+            var shortfall = required - current;
+            var status = shortfall > 0
+                ? '<span class="sm-staff-short">Shortfall ' + shortfall + '</span>'
+                : (shortfall < 0
+                    ? '<span class="sm-staff-ok">Over by ' + Math.abs(shortfall) + '</span>'
+                    : '<span class="sm-staff-ok">Matching</span>');
+            return '<div class="sm-staff-line">' + teamLabel + ': <b>' + current + '</b> / ' + required + ' reqd · ' + status + '</div>';
+        }
+
+        function smBuildSmStaffingTileHtml() {
+            var role = USER_CONTEXT && USER_CONTEXT.role;
+            var isAdmin = !!(USER_CONTEXT && (USER_CONTEXT.isAdmin || role === 'Admin'));
+            var isTsmMgr = !!(USER_CONTEXT && (USER_CONTEXT.isTSMManager || role === 'TSM Manager'));
+            if (!isAdmin && !isTsmMgr) return '';
+
+            var se = smCountMappedServiceManagers('TSM_SE');
+            var me = smCountMappedServiceManagers('TSM_ME');
+            var dsm = smCountMappedServiceManagers('DSM');
+            var html = '<div class="sm-staff-lines">';
+            html += smStaffingLine('TSM_SE', se, 20);
+            html += smStaffingLine('TSM_ME', me, 30);
+            html += smStaffingLine('DSM', dsm, null);
+            html += '</div>';
+            return html;
+        }
+
         function updateStats() {
             const total = filtered.length;
             const totalRev = filtered.reduce((sum, a) => sum + a.avg, 0);
@@ -7638,6 +7708,7 @@ if (role === 'Line Manager') {
             const month3 = filtered.reduce((sum, a) => sum + (a[month3Key] || 0), 0);
 
             const growth = month2 > 0 ? ((month3 - month2) / month2 * 100).toFixed(1) : 0;
+            const smStaffHtml = smBuildSmStaffingTileHtml();
 
             document.getElementById('stats').innerHTML = `
     <div class="stat-card">
@@ -7694,6 +7765,7 @@ if (role === 'Line Manager') {
                     <div class="stat-label">Service Managers</div>
                     <div class="stat-value">${new Set(filtered.map(a => a.sm).filter(Boolean)).size}</div>
                     <div class="stat-subtitle">Active Managers</div>
+                    ${smStaffHtml}
                 </div>
             `;
         }
