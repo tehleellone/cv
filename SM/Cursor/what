@@ -3789,7 +3789,7 @@
             justify-content: center;
             width: 22px;
             height: 22px;
-            margin-left: 6px;
+            margin-left: 0;
             padding: 0;
             border: 1px solid var(--border);
             border-radius: 50%;
@@ -6070,15 +6070,27 @@ function computeLMRNPS(rnpsGrouped) {
         }
 
         function smAccountHistoryIconHtml(data) {
-            if (!data || !data.spItemId) return '';
-            return '<button type="button" class="sm-history-info-btn" title="View history" aria-label="View history" onclick="event.stopPropagation();smOpenAccountHistory(' + Number(data.spItemId) + ')">' +
+            if (!data || (!data.spItemId && !data.code)) return '';
+            var itemId = data.spItemId ? Number(data.spItemId) : 0;
+            var code = String(data.code || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return '<button type="button" class="sm-history-info-btn" title="View history" aria-label="View history" onclick="event.stopPropagation();smOpenAccountHistory(' + itemId + ',\'' + code + '\')">' +
                 '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg></button>';
         }
 
-        window.smOpenAccountHistory = function (itemId) {
-            var row = (ALL_DATA || []).filter(function (item) { return Number(item.spItemId) === Number(itemId); })[0] ||
-                (window._smAssignmentPreviewRows || []).filter(function (item) { return Number(item.spItemId) === Number(itemId); })[0];
-            var heading = row ? (row.code + (row.customer ? ' · ' + row.customer : '')) : ('Item ' + itemId);
+        window.smOpenAccountHistory = async function (itemId, code) {
+            var row = (ALL_DATA || []).filter(function (item) {
+                return (itemId && Number(item.spItemId) === Number(itemId)) || (code && String(item.code) === String(code));
+            })[0] || (window._smAssignmentPreviewRows || []).filter(function (item) {
+                return (itemId && Number(item.spItemId) === Number(itemId)) || (code && String(item.code) === String(code));
+            })[0];
+            if (!itemId && code && typeof smFetchListItemId === 'function') {
+                try { itemId = await smFetchListItemId(code); } catch (e) { itemId = 0; }
+            }
+            if (!itemId) {
+                alert('This account has no SharePoint item to show history for.');
+                return;
+            }
+            var heading = row ? (row.code + (row.customer ? ' · ' + row.customer : '')) : (code || ('Item ' + itemId));
             if (typeof smShowItemHistoryForList === 'function') {
                 smShowItemHistoryForList(SP_LIST, itemId, heading);
             }
@@ -10051,10 +10063,9 @@ if (window.TSM_SE_ACTIVE) {
                     field: 'code',
                     headerName: 'Account Code',
                     pinned: 'left',
-                    width: 210,
+                    width: 180,
                     cellRenderer: params => {
                         const data = params.data;
-                        const historyBtn = smAccountHistoryIconHtml(data);
                         if (data._isParent && data._hasChildren) {
                             const expanded = data._expanded ? true : false;
                             const icon = expanded ? '▼' : '▶';
@@ -10062,12 +10073,26 @@ if (window.TSM_SE_ACTIVE) {
                             return `<span style="cursor:pointer; font-weight:700;" onclick="toggleChildren('${data.code}')">
                 <span style="display:inline-block; width:24px; color:var(--accent); font-size:16px; font-weight:900;">${icon}</span>
                 ${data.code} <span style="font-size:10px; color:var(--text-secondary); font-weight:500;">(${count})</span>
-            </span>${historyBtn}`;
+            </span>`;
                         } else if (data._isChild) {
-                            return `<span style="padding-left:28px; color:var(--text-secondary); font-weight:500;">↳ ${data.code}</span>${historyBtn}`;
+                            return `<span style="padding-left:28px; color:var(--text-secondary); font-weight:500;">↳ ${data.code}</span>`;
                         }
-                        return `<span style="font-weight:700;">${data.code}</span>${historyBtn}`;
+                        return `<span style="font-weight:700;">${data.code}</span>`;
                     }
+                },
+                {
+                    colId: 'history',
+                    headerName: '',
+                    pinned: 'left',
+                    width: 52,
+                    minWidth: 52,
+                    maxWidth: 52,
+                    sortable: false,
+                    filter: false,
+                    resizable: false,
+                    suppressMenu: true,
+                    cellStyle: { display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0' },
+                    cellRenderer: params => smAccountHistoryIconHtml(params.data)
                 },
                 {
                     field: 'parent',
@@ -10542,14 +10567,14 @@ ${USER_CONTEXT.userName}`
                 cols = smFlattenColumnDefs(window.SM_DASHBOARD_COLUMN_DEFS);
             } else if (agGridApi) {
                 cols = agGridApi.getColumns().filter(function (col) {
-                    return col.getColId() !== 'actions';
+                    return col.getColId() !== 'actions' && col.getColId() !== 'history';
                 }).map(function (col) {
                     return col.getColDef();
                 });
             }
 
             cols = cols.filter(function (col) {
-                return col.field !== 'modifiedBy';
+                return col.field !== 'modifiedBy' && col.colId !== 'history';
             });
 
             if (rnpsMode) {
