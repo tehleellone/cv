@@ -5702,44 +5702,216 @@ function computeLMRNPS(rnpsGrouped) {
             return created < cutoff;
         }
 
+        var SM_ASSIGNMENT_FIX_EMAIL = 'tehleel.lone1@du.ae';
+
+        function smStartOfToday() {
+            var now = new Date();
+            return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        }
+
+        function smIsBeforeToday(val) {
+            var d = smParseSpDate(val);
+            return !!(d && d < smStartOfToday());
+        }
+
+        function smAssignmentFixStorageKey() {
+            var d = new Date();
+            return 'smAssignmentDateFix_' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+        }
+
+        async function smSoapGetFieldVersions(listGuid, itemId, fieldName) {
+            var envelope = '<?xml version="1.0" encoding="utf-8"?>' +
+                '<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">' +
+                '<soap:Body><GetVersionCollection xmlns="http://schemas.microsoft.com/sharepoint/soap/">' +
+                '<strlistID>' + smFormatListGuid(listGuid) + '</strlistID>' +
+                '<strlistItemID>' + itemId + '</strlistItemID>' +
+                '<strFieldName>' + String(fieldName).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strFieldName>' +
+                '</GetVersionCollection></soap:Body></soap:Envelope>';
+            var res = await fetch(SP_URL + '/_vti_bin/lists.asmx', {
+                method: 'POST',
+                credentials: 'include',
+                headers: {
+                    'Content-Type': 'text/xml; charset=utf-8',
+                    'SOAPAction': 'http://schemas.microsoft.com/sharepoint/soap/GetVersionCollection'
+                },
+                body: envelope
+            });
+            if (!res.ok) return [];
+            var text = await res.text();
+            var innerMatch = text.match(/<GetVersionCollectionResult[^>]*>([\s\S]*?)<\/GetVersionCollectionResult>/i);
+            if (!innerMatch) return [];
+            var inner = (typeof smDecodeSoapInnerXml === 'function' ? smDecodeSoapInnerXml(innerMatch[1].trim()) : innerMatch[1]).trim();
+            if (!inner) return [];
+            var doc;
+            try { doc = new DOMParser().parseFromString(inner, 'text/xml'); } catch (e) { return []; }
+            if (doc.querySelector('parsererror')) return [];
+            var versions = [];
+            doc.querySelectorAll('Version').forEach(function (v) {
+                var label = v.getAttribute('Version') || v.getAttribute('VersionLabel') || v.getAttribute('version') || '';
+                if (!label || !/\d/.test(label)) {
+                    var verId = parseInt(v.getAttribute('VersionId') || v.getAttribute('versionid') || '0', 10);
+                    if (verId) label = (verId / 512).toFixed(1);
+                }
+                var fieldEl = v.querySelector('Field[Name="' + fieldName + '"]') || v.querySelector('Field[name="' + fieldName + '"]') || v.querySelector('Field');
+                var val = '';
+                if (fieldEl) val = fieldEl.getAttribute('Value') || fieldEl.getAttribute('value') || (fieldEl.textContent || '');
+                if (label && /\d/.test(String(label))) {
+                    versions.push({
+                        versionLabel: String(label).replace(',', '.').trim(),
+                        value: val
+                    });
+                }
+            });
+            return versions;
+        }
+
+        function smSoapValueMap(rows) {
+            var map = {};
+            (rows || []).forEach(function (row) {
+                map[smNormVersionKey(row.versionLabel)] = row.value;
+            });
+            return map;
+        }
+
+        async function smLoadAssignmentVersionSnapshots(itemId) {
+            var rest = await smFetchRestVersionsForAssignment(itemId);
+            if (!rest.length) return [];
+            var guid = await smGetListGuid();
+            var teamSoap = await smSoapGetFieldVersions(guid, itemId, 'Team');
+            var asgSoap = await smSoapGetFieldVersions(guid, itemId, 'Assignment_Date');
+            if (!teamSoap.length) return [];
+            var teamMap = smSoapValueMap(teamSoap);
+            var asgMap = smSoapValueMap(asgSoap);
+            var ordered = rest.map(function (v) {
+                return {
+                    date: v.Created,
+                    label: smNormVersionKey(v.VersionLabel)
+                };
+            }).sort(function (a, b) {
+                var da = smParseSpDate(a.date);
+                var db = smParseSpDate(b.date);
+                return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+            });
+            var team = '';
+            var assignmentDate = '';
+            return ordered.map(function (row) {
+                if (Object.prototype.hasOwnProperty.call(teamMap, row.label)) {
+                    team = smNormTeamValue(teamMap[row.label]);
+                }
+                if (Object.prototype.hasOwnProperty.call(asgMap, row.label)) {
+                    assignmentDate = asgMap[row.label] || '';
+                }
+                return { date: row.date, team: team, assignmentDate: assignmentDate };
+            });
+        }
+
+        function smTeamSetDateFromSnapshots(snapshots) {
+            var prev = '';
+            var first = '';
+            var last = '';
+            (snapshots || []).forEach(function (row) {
+                var team = smNormTeamValue(row.team);
+                var parsed = smParseSpDate(row.date);
+                if (!parsed || !team) return;
+                var iso = parsed.toISOString();
+                if (!prev) {
+                    first = iso;
+                    last = iso;
+                } else if (team !== prev) {
+                    last = iso;
+                }
+                prev = team;
+            });
+            return last || first || '';
+        }
+
+        function smPreviousAssignmentDate(snapshots) {
+            var before = (snapshots || []).filter(function (row) { return smIsBeforeToday(row.date); });
+            var found = '';
+            before.forEach(function (row) {
+                if (row.assignmentDate) found = row.assignmentDate;
+            });
+            return found;
+        }
+
+        function smResolveCorrectAssignmentDate(row, snapshots) {
+            if (!snapshots || !snapshots.length) return '';
+            var previous = smPreviousAssignmentDate(snapshots);
+            if (previous) {
+                var prevDate = smParseSpDate(previous);
+                return prevDate ? prevDate.toISOString() : '';
+            }
+            if (row.assignmentDate && smSameCalendarDay(row.assignmentDate, new Date())) {
+                var todayDate = smParseSpDate(row.assignmentDate);
+                return todayDate ? todayDate.toISOString() : '';
+            }
+            return smTeamSetDateFromSnapshots(snapshots);
+        }
+
+        function smAssignmentDateNeedsWrite(current, next) {
+            if (!next) return false;
+            if (!current) return true;
+            return !smSameCalendarDay(current, next);
+        }
+
         async function smBackfillMissingAssignmentDates() {
-            return;
             if (LOCAL_DEV_MODE) return;
             if (window._smAssignmentBackfillRunning) return;
-            if (!(USER_CONTEXT && USER_CONTEXT.isAdmin)) return;
+            var loginEmail = String((USER_CONTEXT && USER_CONTEXT.userEmail) || '').toLowerCase();
+            if (loginEmail !== SM_ASSIGNMENT_FIX_EMAIL) return;
+            try {
+                if (localStorage.getItem(smAssignmentFixStorageKey()) === 'done') return;
+            } catch (e) {}
             window._smAssignmentBackfillRunning = true;
             try {
-                var rows = (ALL_DATA || []).filter(smIsBadCreatedAssignmentDate);
+                var rows = (ALL_DATA || []).filter(function (row) {
+                    return row && row.spItemId &&
+                        String(row.modifiedByEmail || '').toLowerCase() === SM_ASSIGNMENT_FIX_EMAIL &&
+                        smSameCalendarDay(row.modified, new Date());
+                });
                 if (!rows.length) {
                     smSetAssignmentBackfillStatus('');
                     return;
                 }
                 var digest = await smGetAssignmentBackfillDigest();
                 if (!digest) {
-                    smSetAssignmentBackfillStatus('Could not clear the incorrect Assignment Date values.');
+                    smSetAssignmentBackfillStatus('Assignment Date check could not start.');
                     return;
                 }
-                var cleared = 0;
+                var checked = 0;
+                var updated = 0;
+                var skipped = 0;
                 var failed = 0;
-                smSetAssignmentBackfillStatus('Clearing incorrect Assignment Date values…');
-                await smMapPool(rows, 12, async function (row) {
+                smSetAssignmentBackfillStatus('Checking Assignment Date… 0/' + rows.length);
+                await smMapPool(rows, 3, async function (row) {
                     try {
-                        await smPatchListItem(row.spItemId, digest, { Assignment_Date: null });
-                        row.assignmentDate = '';
-                        row.assignmentDays = null;
-                        cleared++;
-                    } catch (saveErr) {
+                        var snapshots = await smLoadAssignmentVersionSnapshots(row.spItemId);
+                        var next = smResolveCorrectAssignmentDate(row, snapshots);
+                        if (!next) {
+                            skipped++;
+                        } else if (smAssignmentDateNeedsWrite(row.assignmentDate, next)) {
+                            await smPatchListItem(row.spItemId, digest, { Assignment_Date: next });
+                            row.assignmentDate = next;
+                            row.assignmentDays = smAssignmentDaysPassed(next);
+                            updated++;
+                        }
+                    } catch (err) {
                         failed++;
                     }
-                    var done = cleared + failed;
-                    if (done === rows.length || done % 100 === 0) {
-                        smSetAssignmentBackfillStatus('Clearing incorrect Assignment Date values… ' + cleared + '/' + rows.length);
+                    checked++;
+                    if (checked === rows.length || checked % 20 === 0) {
+                        smSetAssignmentBackfillStatus('Checking Assignment Date… ' + checked + '/' + rows.length);
                     }
                 });
-                if (typeof applyFilters === 'function') applyFilters();
-                smSetAssignmentBackfillStatus(failed ? ('Cleared ' + cleared + '. ' + failed + ' failed.') : '');
+                if (updated && typeof applyFilters === 'function') applyFilters();
+                if (!failed && !skipped) {
+                    try { localStorage.setItem(smAssignmentFixStorageKey(), 'done'); } catch (e2) {}
+                    smSetAssignmentBackfillStatus(updated ? ('Assignment Date corrected on ' + updated + ' records.') : '');
+                } else {
+                    smSetAssignmentBackfillStatus('Assignment Date checked. Updated ' + updated + ', skipped ' + skipped + ', failed ' + failed + '.');
+                }
             } catch (err) {
-                console.warn('Assignment date cleanup skipped:', err);
+                console.warn('Assignment date correction skipped:', err);
                 smSetAssignmentBackfillStatus('');
             } finally {
                 window._smAssignmentBackfillRunning = false;
@@ -5762,7 +5934,7 @@ function computeLMRNPS(rnpsGrouped) {
                 "Secondary_x0020_Service_x0020_Ma/Title,Secondary_x0020_Service_x0020_Ma/EMail," +
                 "Account_x0020_Manager/Title,Account_x0020_Manager/EMail," +
                 "Account_x0020_Director/Title,Account_x0020_Director/EMail," +
-                "Editor/Title," +
+                "Editor/Title,Editor/EMail,Modified," +
                 "POC_x0020_Name,POC_x0020_Email_x0020_ID,POC_x0020_Contact_x0020_No," +
                 "Secondary_x0020_POC_x0020_Name,Secondary_x0020_POC_x0020_Email,Secondary_x0020_POC_x0020_Contac," +
                 "Technical_x0020_POC_x0020_Name,Technical_x0020_POC_x0020_Email,Technical_x0020_POC_x0020_Contac," +
@@ -5839,7 +6011,9 @@ function computeLMRNPS(rnpsGrouped) {
                     assignmentDate: item.Assignment_Date || '',
                     assignmentDays: smAssignmentDaysPassed(item.Assignment_Date),
                     created: item.Created || '',
+                    modified: item.Modified || '',
                     modifiedBy: item.Editor ? (item.Editor.Title || '') : '',
+                    modifiedByEmail: item.Editor ? (item.Editor.EMail || '') : '',
                     pocName: item.POC_x0020_Name || '',
                     pocEmail: item.POC_x0020_Email_x0020_ID || '',
                     pocPhone: item.POC_x0020_Contact_x0020_No || '',
