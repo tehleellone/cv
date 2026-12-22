@@ -5716,7 +5716,7 @@ function computeLMRNPS(rnpsGrouped) {
 
         function smAssignmentFixStorageKey() {
             var d = new Date();
-            return 'smAssignmentDateFixV2_' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+            return 'smAssignmentDateFixV3_' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
         }
 
         async function smSoapGetFieldVersions(listGuid, itemId, fieldName) {
@@ -5817,28 +5817,22 @@ function computeLMRNPS(rnpsGrouped) {
         }
 
         async function smLoadAssignmentVersionSnapshots(itemId) {
-            var entries = [];
-            if (typeof smBuildItemHistoryFromVersionsPage === 'function') {
-                try {
-                    entries = await smBuildItemHistoryFromVersionsPage(itemId);
-                } catch (enrichErr) {
-                    entries = [];
-                }
-            }
+            var html = await smFetchVersionsPageHtml(itemId);
+            var entries = smParseVersionsPageHtml(html);
             if (!entries.length) {
-                var html = await smFetchVersionsPageHtml(itemId);
-                entries = smParseVersionsPageHtml(html);
-                if (!entries.length) {
-                    entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
-                }
+                entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
             }
             if (!entries.length) return [];
             var teamMap = {};
             var asgMap = {};
             try {
                 var guid = await smGetListGuid();
-                teamMap = smSoapValueMap(await smSoapGetFieldVersions(guid, itemId, 'Team'));
-                asgMap = smSoapValueMap(await smSoapGetFieldVersions(guid, itemId, 'Assignment_Date'));
+                var pair = await Promise.all([
+                    smSoapGetFieldVersions(guid, itemId, 'Team'),
+                    smSoapGetFieldVersions(guid, itemId, 'Assignment_Date')
+                ]);
+                teamMap = smSoapValueMap(pair[0]);
+                asgMap = smSoapValueMap(pair[1]);
             } catch (soapErr) {
                 teamMap = {};
                 asgMap = {};
@@ -5924,7 +5918,7 @@ function computeLMRNPS(rnpsGrouped) {
                 var skipped = 0;
                 var failed = 0;
                 smSetAssignmentBackfillStatus('Checking Assignment Date… 0/' + rows.length);
-                await smMapPool(rows, 3, async function (row) {
+                await smMapPool(rows, 4, async function (row) {
                     try {
                         var snapshots = await smLoadAssignmentVersionSnapshots(row.spItemId);
                         var next = smResolveCorrectAssignmentDate(row, snapshots);
