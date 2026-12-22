@@ -5625,6 +5625,65 @@ function computeLMRNPS(rnpsGrouped) {
             }
         }
 
+        async function smFetchAllAccountHistoryForAssignment() {
+            var items = [];
+            var lastId = 0;
+            for (var page = 0; page < 50; page++) {
+                var url = SP_URL + "/_api/web/lists/getbytitle('Account_History')/items?" +
+                    "$select=ID,Title,Event_Date,Old_Team,New_Team,Created&" +
+                    "$filter=ID gt " + lastId + "&$orderby=ID asc&$top=2000";
+                var res = await fetch(url, {
+                    headers: { 'Accept': 'application/json;odata=verbose' },
+                    credentials: 'include'
+                });
+                if (!res.ok) break;
+                var data = await res.json();
+                var batch = data.d.results || [];
+                if (!batch.length) break;
+                items = items.concat(batch);
+                lastId = batch[batch.length - 1].ID;
+                if (batch.length < 2000) break;
+            }
+            return items;
+        }
+
+        function smAssignmentDatesFromHistoryItems(items) {
+            var byCode = {};
+            (items || []).forEach(function (row) {
+                var code = String(row.Title || '').trim();
+                var team = smNormTeamValue(row.New_Team);
+                var oldTeam = smNormTeamValue(row.Old_Team);
+                if (!code || (!team && !oldTeam)) return;
+                if (!byCode[code]) byCode[code] = [];
+                byCode[code].push({
+                    date: row.Event_Date || row.Created,
+                    team: team || oldTeam,
+                    changed: !!(oldTeam && team && oldTeam !== team)
+                });
+            });
+            var map = {};
+            Object.keys(byCode).forEach(function (code) {
+                var rows = byCode[code].slice().sort(function (a, b) {
+                    var da = smParseSpDate(a.date);
+                    var db = smParseSpDate(b.date);
+                    return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+                });
+                var first = '';
+                var lastChange = '';
+                var prev = '';
+                rows.forEach(function (r) {
+                    var parsed = smParseSpDate(r.date);
+                    if (!parsed) return;
+                    var iso = parsed.toISOString();
+                    if (r.team && !first) first = iso;
+                    if (r.changed || (prev && r.team && r.team !== prev)) lastChange = iso;
+                    if (r.team) prev = r.team;
+                });
+                if (lastChange || first) map[code] = lastChange || first;
+            });
+            return map;
+        }
+
         async function smBackfillMissingAssignmentDates() {
             if (LOCAL_DEV_MODE) return;
             if (window._smAssignmentBackfillRunning) return;
@@ -5637,35 +5696,50 @@ function computeLMRNPS(rnpsGrouped) {
                     smSetAssignmentBackfillStatus('');
                     return;
                 }
-                smSetAssignmentBackfillStatus('Filling Assignment Date from Team history…');
+                var histMap = {};
+                try {
+                    histMap = smAssignmentDatesFromHistoryItems(await smFetchAllAccountHistoryForAssignment());
+                } catch (histErr) {
+                    histMap = {};
+                }
+                var toSave = [];
+                rows.forEach(function (row) {
+                    var iso = histMap[row.code] || '';
+                    if (!iso) {
+                        var created = smParseSpDate(row.created);
+                        if (created) iso = created.toISOString();
+                    }
+                    if (!iso) return;
+                    row.assignmentDate = iso;
+                    row.assignmentDays = smAssignmentDaysPassed(iso);
+                    toSave.push(row);
+                });
+                if (typeof applyFilters === 'function') applyFilters();
+                if (!toSave.length || !(USER_CONTEXT && USER_CONTEXT.isAdmin)) {
+                    smSetAssignmentBackfillStatus('');
+                    return;
+                }
                 var digest = await smGetAssignmentBackfillDigest();
-                var changed = 0;
-                var done = 0;
-                await smMapPool(rows, 4, async function (row) {
-                    if (row.assignmentDate) {
-                        done++;
-                        return;
+                if (!digest) {
+                    smSetAssignmentBackfillStatus('Dates are on screen. SharePoint was not updated.');
+                    return;
+                }
+                var saved = 0;
+                var failed = 0;
+                smSetAssignmentBackfillStatus('Saving Assignment Date to SharePoint…');
+                await smMapPool(toSave, 12, async function (row) {
+                    try {
+                        await smPatchListItem(row.spItemId, digest, { Assignment_Date: row.assignmentDate });
+                        saved++;
+                    } catch (saveErr) {
+                        failed++;
                     }
-                    var iso = '';
-                    try { iso = await smResolveMissingAssignmentDate(row); } catch (e) { iso = ''; }
-                    done++;
-                    if (iso) {
-                        row.assignmentDate = iso;
-                        row.assignmentDays = smAssignmentDaysPassed(iso);
-                        changed++;
-                        if (digest) {
-                            try {
-                                await smPatchListItem(row.spItemId, digest, { Assignment_Date: iso });
-                            } catch (saveErr) {}
-                        }
-                    }
-                    if (done === rows.length || done % 15 === 0) {
-                        smSetAssignmentBackfillStatus('Filling Assignment Date… ' + done + '/' + rows.length);
-                        smRefreshAssignmentGrid();
+                    var done = saved + failed;
+                    if (done === toSave.length || done % 100 === 0) {
+                        smSetAssignmentBackfillStatus('Saving Assignment Date to SharePoint… ' + saved + '/' + toSave.length);
                     }
                 });
-                if (changed && typeof applyFilters === 'function') applyFilters();
-                smSetAssignmentBackfillStatus(changed ? '' : 'Assignment Date could not be filled from history.');
+                smSetAssignmentBackfillStatus(failed ? ('Saved ' + saved + ' to SharePoint. ' + failed + ' failed.') : '');
             } catch (err) {
                 console.warn('Assignment date backfill skipped:', err);
                 smSetAssignmentBackfillStatus('');
