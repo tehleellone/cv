@@ -6236,6 +6236,43 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
             return String(val).trim().toLowerCase();
         }
 
+        function smEmailsMatch(a, b) {
+            var x = smNormalizeDoaEmail(a);
+            var y = smNormalizeDoaEmail(b);
+            return !!(x && y && x === y);
+        }
+
+        function smAccessControlDoaActive(record) {
+            if (!record) return false;
+            var keys = ['DOA_ACTIVE', 'DOA_x0020_ACTIVE', 'DOAActive'];
+            for (var i = 0; i < keys.length; i++) {
+                var v = record[keys[i]];
+                if (v !== undefined && v !== null && v !== '') {
+                    return parseAccessControlYesNo(v);
+                }
+            }
+            return false;
+        }
+
+        /** Priority: active DOA delegation beats delegate's own Access_Control row. */
+        function smResolveAccessControl(allResults, loginEmail) {
+            var emailLower = smNormalizeDoaEmail(loginEmail);
+            var doaRows = (allResults || []).filter(function (r) {
+                return smEmailsMatch(r.DOA, emailLower) && smAccessControlDoaActive(r);
+            });
+            if (doaRows.length) {
+                var delegator = doaRows.find(function (r) {
+                    return normalizeSmRole(r.Role) === 'Line Manager';
+                }) || doaRows[0];
+                return { record: delegator, doaMode: true, doaRows: doaRows };
+            }
+            var own = (allResults || []).find(function (r) {
+                return smEmailsMatch(r.UserEmailID, emailLower);
+            });
+            if (own) return { record: own, doaMode: false, doaRows: [] };
+            return { record: null, doaMode: false, doaRows: [] };
+        }
+
         /** Apply Access_Control row to USER_CONTEXT (optional DOA acting-as-delegator). */
         function smApplyAccessControlRecord(accessRecord, loginEmail, loginName, doaMode) {
             USER_CONTEXT.isDOA = !!doaMode;
@@ -6299,53 +6336,63 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
             const siteUrl = 'http://sharedspaces:8086/sites/SM';
             const accessListTitle = 'Access_Control';
 
-            const url = siteUrl +
-                "/_api/web/lists/getbytitle('" + accessListTitle + "')/items" +
-                "?$select=Title,UserEmailID,Role,OCC_SEARCH,DOA,DOA_ACTIVE&$top=5000";
+            function finishAccessLoad(allResults) {
+                var resolved = smResolveAccessControl(allResults, userEmail);
+                if (resolved.record && resolved.doaMode) {
+                    smApplyAccessControlRecord(resolved.record, userEmail, userName, true);
+                    console.log('[✓] DOA access (active):', userEmail, '→ acting as', USER_CONTEXT.userName,
+                        '| Role:', USER_CONTEXT.role, '| Delegator email:', resolved.record.UserEmailID);
+                    callback(true);
+                    return;
+                }
+                if (resolved.record) {
+                    smApplyAccessControlRecord(resolved.record, userEmail, userName, false);
+                    console.log('[✓] Access granted (own row):', userEmail, '| Role:', USER_CONTEXT.role);
+                    callback(true);
+                    return;
+                }
+                var inactiveDoa = (allResults || []).filter(function (r) {
+                    return smEmailsMatch(r.DOA, userEmail) && !smAccessControlDoaActive(r);
+                });
+                if (inactiveDoa.length) {
+                    console.log('[DOA] Listed as DOA but DOA_ACTIVE is No — using own access only.');
+                }
+                console.log('Not in Access_Control, checking if LM/SM...');
+                checkIfLineOrServiceManager(userName, callback);
+            }
 
-            const xhr = new XMLHttpRequest();
-            xhr.open('GET', url, true);
-            xhr.setRequestHeader('Accept', 'application/json;odata=verbose');
-            xhr.onreadystatechange = function() {
-                if (xhr.readyState !== 4) return;
-                if (xhr.status >= 200 && xhr.status < 300) {
-                    const json = JSON.parse(xhr.responseText);
-                    const allResults = (json.d && json.d.results) ? json.d.results : [];
-                    const emailLower = (userEmail || '').toLowerCase();
+            function loadAccessListItems(selectCsv, onDone) {
+                var url = siteUrl + "/_api/web/lists/getbytitle('" + accessListTitle + "')/items?$top=5000";
+                if (selectCsv) url += '&$select=' + selectCsv;
+                var xhr = new XMLHttpRequest();
+                xhr.open('GET', url, true);
+                xhr.setRequestHeader('Accept', 'application/json;odata=verbose');
+                xhr.onreadystatechange = function () {
+                    if (xhr.readyState !== 4) return;
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        var json = JSON.parse(xhr.responseText);
+                        onDone(null, (json.d && json.d.results) ? json.d.results : []);
+                    } else {
+                        onDone(new Error('Access_Control HTTP ' + xhr.status), null);
+                    }
+                };
+                xhr.send();
+            }
 
-                    var doaRows = allResults.filter(function (r) {
-                        return smNormalizeDoaEmail(r.DOA) === emailLower &&
-                            parseAccessControlYesNo(r.DOA_ACTIVE);
-                    });
-                    if (doaRows.length) {
-                        var delegator = doaRows.find(function (r) {
-                            return normalizeSmRole(r.Role) === 'Line Manager';
-                        }) || doaRows[0];
-                        smApplyAccessControlRecord(delegator, userEmail, userName, true);
-                        console.log('[✓] DOA access:', userEmail, 'acting as', USER_CONTEXT.userName, '| Role:', USER_CONTEXT.role);
-                        callback(true);
+            loadAccessListItems(null, function (err, rows) {
+                if (!err && rows) {
+                    finishAccessLoad(rows);
+                    return;
+                }
+                loadAccessListItems('Title,UserEmailID,Role,OCC_SEARCH,DOA,DOA_ACTIVE', function (err2, rows2) {
+                    if (err2 || !rows2) {
+                        console.error('Error loading access control:', err || err2);
+                        callback(false);
                         return;
                     }
-
-                    const accessRecord = allResults.find(function(r) {
-                        return (r.UserEmailID || '').toLowerCase() === emailLower;
-                    });
-
-                    if (accessRecord) {
-                        smApplyAccessControlRecord(accessRecord, userEmail, userName, false);
-                        console.log('[✓] Access granted:', userEmail, '| Role:', USER_CONTEXT.role);
-                        callback(true);
-                    } else {
-                        // [NOT] NOT in Access_Control - Check if they're LM or SM in accounts
-                        console.log('Not in Access_Control, checking if LM/SM...');
-                        checkIfLineOrServiceManager(userName, callback);
-                    }
-                } else {
-                    console.error('Error loading access control:', xhr.status, xhr.statusText);
-                    callback(false);
-                }
-            };
-            xhr.send();
+                    finishAccessLoad(rows2);
+                });
+            });
         }
         async function checkIfLineOrServiceManager(userName, callback) {
             try {
