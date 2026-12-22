@@ -5456,6 +5456,30 @@ function computeLMRNPS(rnpsGrouped) {
             return d.toLocaleDateString('en-GB');
         }
 
+        function smFormatAssignmentAge(assignmentDate) {
+            var start = smParseSpDate(assignmentDate);
+            if (!start) return '';
+            var today = new Date();
+            var end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            var from = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+            if (end < from) return '0 days';
+
+            var years = end.getFullYear() - from.getFullYear();
+            var months = end.getMonth() - from.getMonth();
+            var days = end.getDate() - from.getDate();
+            if (days < 0) {
+                months -= 1;
+                days += new Date(end.getFullYear(), end.getMonth(), 0).getDate();
+            }
+            if (months < 0) {
+                years -= 1;
+                months += 12;
+            }
+            if (years >= 1) return years + ' year ' + months + ' month';
+            if (months >= 1) return months + ' month ' + days + ' days';
+            return days + ' days';
+        }
+
         function smNormTeamValue(val) {
             if (val === null || val === undefined) return '';
             if (typeof val === 'object') val = val.Title || val.Label || val.Value || '';
@@ -5826,8 +5850,8 @@ function computeLMRNPS(rnpsGrouped) {
         var SM_ASSIGNMENT_FIX_EMAIL = 'tehleel.lone1@du.ae';
 
         // MANUAL Assignment Date preview.
-        // false = do not auto-run on load/refresh. Admin can still click Preview Assignment Dates.
-        // true  = Admin builds the preview on load. Assignment Date = last Team column change.
+        // false = hide Preview Assignment Dates. Do not run preview on load/refresh.
+        // true  = show Preview Assignment Dates for Admin. Assignment Date = last Team column change.
         // Preview never writes. SharePoint is updated only after Finalize.
         var SM_RUN_ASSIGNMENT_DATE_CHECK = false;
 
@@ -6140,6 +6164,7 @@ function computeLMRNPS(rnpsGrouped) {
         }
 
         async function smPreviewAssignmentDates() {
+            if (!SM_RUN_ASSIGNMENT_DATE_CHECK) return;
             if (LOCAL_DEV_MODE) return;
             if (window._smAssignmentBackfillRunning) return;
             if (!(USER_CONTEXT && USER_CONTEXT.isAdmin)) return;
@@ -8088,7 +8113,7 @@ if (!window._smMsDropdownClickBound) {
                     const btn = document.getElementById('accountRequestsBtn');
                     if (btn) btn.style.display = 'block';
                     const previewBtn = document.getElementById('smPreviewAssignmentBtn');
-                    if (previewBtn) previewBtn.style.display = 'inline-flex';
+                    if (previewBtn) previewBtn.style.display = SM_RUN_ASSIGNMENT_DATE_CHECK ? 'inline-flex' : 'none';
                 }
                 // Initialize Lucide icons
                 if (typeof lucide !== 'undefined') {
@@ -10157,10 +10182,12 @@ if (window.TSM_SE_ACTIVE) {
                 {
                     field: 'assignmentDays',
                     headerName: 'Days Since Assignment',
-                    width: 160,
-                    type: 'numericColumn',
+                    width: 180,
                     valueFormatter: function (params) {
-                        return params.value === null || params.value === undefined || params.value === '' ? '' : String(params.value);
+                        return smFormatAssignmentAge(params.data && params.data.assignmentDate);
+                    },
+                    comparator: function (a, b) {
+                        return (a || 0) - (b || 0);
                     }
                 },
                 {
@@ -10591,6 +10618,12 @@ ${USER_CONTEXT.userName}`
             smGetPocColumnDefs().forEach(function (pocCol) {
                 if (!existing[pocCol.field]) cols.push(pocCol);
             });
+            if (!existing.assignmentDate) {
+                cols.push({ field: 'assignmentDate', headerName: 'Assignment Date' });
+            }
+            if (!existing.assignmentDays) {
+                cols.push({ field: 'assignmentDays', headerName: 'Days Since Assignment' });
+            }
             return cols;
         }
 
@@ -10623,7 +10656,7 @@ ${USER_CONTEXT.userName}`
                 return smFormatAssignmentDate(raw);
             }
             if (field === 'assignmentDays') {
-                return raw === null || raw === undefined || raw === '' ? '' : String(raw);
+                return smFormatAssignmentAge(row.assignmentDate);
             }
             if (colDef.type === 'numericColumn' || field === 'avg') {
                 return formatCurrency(raw || 0);
@@ -14483,7 +14516,7 @@ else if (sectionId === 'portalAnalyticsView') {
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/repeated-calls.js?v=1.9.24"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/rnps.js"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/semailbox.js"></script>
-  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse10"></script>
+  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse11"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup4"></script>
     <script>
     </script>
