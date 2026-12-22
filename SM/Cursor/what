@@ -12284,14 +12284,14 @@ else if (sectionId === 'portalAnalyticsView') {
             const fieldHistories = {};
             const allLabels = entries.map(function (e) { return e.versionLabel; });
 
-            await Promise.all(fieldKeys.map(async function (fieldKey) {
+            await smMapPool(fieldKeys, 4, async function (fieldKey) {
                 try {
                     const hist = await smSoapGetVersionCollection(listGuid, itemId, fieldKey);
                     if (hist.length) fieldHistories[fieldKey] = hist;
                 } catch (e) {
                     console.warn('[smSoapGetVersionCollection]', fieldKey, e);
                 }
-            }));
+            });
 
             if (!Object.keys(fieldHistories).length) {
                 console.warn('[smBuildHistoryChangesViaSoap] No field histories returned from lists.asmx');
@@ -12417,8 +12417,36 @@ else if (sectionId === 'portalAnalyticsView') {
                 entries = smEntriesFromTsmParser(window.tsmSeParseVersionsHtml(html));
             }
             if (!entries.length) throw new Error('No version history found');
-            entries = await smEnrichVersionEntriesByCompare(itemId, entries, list);
             return entries;
+        }
+
+        function smHistoryCacheKey(listTitle, itemId) {
+            return String(listTitle || SP_LIST) + ':' + itemId;
+        }
+
+        function smRenderHistoryModalEntries(entries, body, transferNotes) {
+            smRenderItemHistoryTimeline(entries, body);
+            if (transferNotes) {
+                var note = smMaskHiddenHistoryText(transferNotes).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                body.insertAdjacentHTML('afterbegin',
+                    '<div class="sm-history-card" style="margin-bottom:12px;">' +
+                    '<div class="sm-history-card-head"><div style="font-size:13px;font-weight:700;color:var(--t1);">Transfer history</div></div>' +
+                    '<pre style="margin:0;padding:14px 16px;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.7;color:var(--t1);">' + note + '</pre></div>');
+            }
+        }
+
+        async function smEnrichHistoryModalInBackground(listTitle, itemId, entries, body, token, transferNotes) {
+            if ((listTitle || SP_LIST) !== SP_LIST) return;
+            try {
+                var enriched = await smBuildHistoryChangesViaSoap(itemId, entries);
+                if (!enriched || token !== window._smHistoryLoadToken) return;
+                window._smHistoryCache = window._smHistoryCache || {};
+                window._smHistoryCache[smHistoryCacheKey(listTitle, itemId)] = enriched;
+                if (!document.getElementById('editHistoryModal') || document.getElementById('editHistoryModal').style.display === 'none') return;
+                smRenderHistoryModalEntries(enriched, body, transferNotes);
+            } catch (enrichErr) {
+                console.warn('[smEnrichHistoryModalInBackground]', enrichErr);
+            }
         }
 
         async function smBuildItemHistoryEntriesForList(listTitle, itemId) {
@@ -12651,15 +12679,18 @@ else if (sectionId === 'portalAnalyticsView') {
             if (typeof lucide !== 'undefined') lucide.createIcons();
 
             try {
-                const entries = await smBuildItemHistoryEntriesForList(listTitle, itemId);
-                smRenderItemHistoryTimeline(entries, body);
-                if (transferNotes) {
-                    var note = smMaskHiddenHistoryText(transferNotes).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    body.insertAdjacentHTML('afterbegin',
-                        '<div class="sm-history-card" style="margin-bottom:12px;">' +
-                        '<div class="sm-history-card-head"><div style="font-size:13px;font-weight:700;color:var(--t1);">Transfer history</div></div>' +
-                        '<pre style="margin:0;padding:14px 16px;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.7;color:var(--t1);">' + note + '</pre></div>');
+                window._smHistoryLoadToken = (window._smHistoryLoadToken || 0) + 1;
+                var token = window._smHistoryLoadToken;
+                window._smHistoryCache = window._smHistoryCache || {};
+                var cacheKey = smHistoryCacheKey(listTitle, itemId);
+                if (window._smHistoryCache[cacheKey]) {
+                    smRenderHistoryModalEntries(window._smHistoryCache[cacheKey], body, transferNotes);
+                    return;
                 }
+                const entries = await smBuildItemHistoryEntriesForList(listTitle, itemId);
+                if (token !== window._smHistoryLoadToken) return;
+                smRenderHistoryModalEntries(entries, body, transferNotes);
+                smEnrichHistoryModalInBackground(listTitle, itemId, entries, body, token, transferNotes);
             } catch (err) {
                 console.error('[smShowItemHistoryForList]', err);
                 try {
@@ -12733,7 +12764,7 @@ else if (sectionId === 'portalAnalyticsView') {
             if (!modal || !body) return;
 
             title.textContent = code + (account.customer ? ' · ' + account.customer : '');
-            body.innerHTML = '<div style="text-align:center;padding:40px;"><i data-lucide="loader" style="width:24px;height:24px;animation:spin 1s linear infinite;"></i><div style="margin-top:12px;font-size:13px;color:var(--t3);">Loading version history...</div><div style="font-size:11px;color:var(--t3);margin-top:6px;">Fetching each version snapshot from SharePoint…</div></div>';
+            body.innerHTML = '<div style="text-align:center;padding:40px;"><i data-lucide="loader" style="width:24px;height:24px;animation:spin 1s linear infinite;"></i><div style="margin-top:12px;font-size:13px;color:var(--t3);">Loading version history...</div></div>';
             modal.style.display = 'flex';
             if (typeof lucide !== 'undefined') lucide.createIcons();
 
@@ -12742,8 +12773,18 @@ else if (sectionId === 'portalAnalyticsView') {
                 if (!itemId) itemId = await smFetchListItemId(code);
                 account.spItemId = itemId;
 
+                window._smHistoryLoadToken = (window._smHistoryLoadToken || 0) + 1;
+                var token = window._smHistoryLoadToken;
+                window._smHistoryCache = window._smHistoryCache || {};
+                var cacheKey = smHistoryCacheKey(SP_LIST, itemId);
+                if (window._smHistoryCache[cacheKey]) {
+                    smRenderHistoryModalEntries(window._smHistoryCache[cacheKey], body);
+                    return;
+                }
                 const entries = await smBuildItemHistoryEntries(itemId);
-                smRenderItemHistoryTimeline(entries, body);
+                if (token !== window._smHistoryLoadToken) return;
+                smRenderHistoryModalEntries(entries, body);
+                smEnrichHistoryModalInBackground(SP_LIST, itemId, entries, body, token);
             } catch (err) {
                 console.error('[smShowItemHistory]', err);
                 try {
