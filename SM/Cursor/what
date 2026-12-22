@@ -5543,15 +5543,23 @@ function computeLMRNPS(rnpsGrouped) {
             try { doc = new DOMParser().parseFromString(inner, 'text/xml'); } catch (e) { return []; }
             if (doc.querySelector('parsererror')) return [];
             var versions = [];
-            doc.querySelectorAll('Version').forEach(function (v) {
+            var versionNodes = doc.getElementsByTagName('Version');
+            for (var vi = 0; vi < versionNodes.length; vi++) {
+                var v = versionNodes[vi];
                 var label = v.getAttribute('Version') || v.getAttribute('VersionLabel') || v.getAttribute('version') || '';
                 if (!label || !/\d/.test(label)) {
                     var verId = parseInt(v.getAttribute('VersionId') || v.getAttribute('versionid') || '0', 10);
                     if (verId) label = (verId / 512).toFixed(1);
                 }
-                var fieldEl = v.querySelector('Field[Name="Team"]') || v.querySelector('Field[name="Team"]') || v.querySelector('Field');
-                var val = '';
-                if (fieldEl) val = fieldEl.getAttribute('Value') || fieldEl.getAttribute('value') || (fieldEl.textContent || '');
+                var val = v.getAttribute('Team') || v.getAttribute('team') || '';
+                if (!val) {
+                    var fieldEl = v.querySelector('Field[Name="Team"]') || v.querySelector('Field[name="Team"]') || v.querySelector('Field');
+                    if (fieldEl) val = fieldEl.getAttribute('Value') || fieldEl.getAttribute('value') || (fieldEl.textContent || '');
+                }
+                if (!val) {
+                    var teamEl = v.getElementsByTagName('Team')[0];
+                    if (teamEl) val = teamEl.textContent || '';
+                }
                 var modified = v.getAttribute('Modified') || v.getAttribute('modified') || v.getAttribute('Created') || v.getAttribute('created') || '';
                 if (label && /\d/.test(String(label))) {
                     versions.push({
@@ -5560,7 +5568,7 @@ function computeLMRNPS(rnpsGrouped) {
                         date: modified
                     });
                 }
-            });
+            }
             return versions;
         }
 
@@ -5931,22 +5939,65 @@ function computeLMRNPS(rnpsGrouped) {
                 var asgChange = smHistoryChangeValue(row.entry, ['assignment date', 'assignment_date']);
                 if (teamChange !== null) team = smNormTeamValue(teamChange);
                 if (asgChange !== null) assignmentDate = asgChange;
-                return { date: row.date, team: team, assignmentDate: assignmentDate };
+                return { date: row.date, team: team, assignmentDate: assignmentDate, versionLabel: row.entry.versionLabel };
             });
         }
 
         async function smLoadAssignmentVersionSnapshots(itemId) {
-            var guid = await smGetListGuid();
-            var rows = await smSoapGetTeamVersions(guid, itemId);
-            if (!rows || !rows.length) return [];
-            return rows.map(function (row) {
+            var entries = [];
+            try {
+                var html = await smFetchVersionsPageHtml(itemId);
+                entries = smParseVersionsPageHtml(html);
+                if (!entries.length) {
+                    entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
+                }
+            } catch (pageErr) {
+                entries = [];
+            }
+
+            var soapRows = [];
+            try {
+                var guid = await smGetListGuid();
+                soapRows = await smSoapGetTeamVersions(guid, itemId);
+            } catch (soapErr) {
+                soapRows = [];
+            }
+
+            var teamByKey = {};
+            var dateByKey = {};
+            (soapRows || []).forEach(function (row) {
+                var key = smNormVersionKey(row.versionLabel);
+                if (row.team) teamByKey[key] = row.team;
+                if (row.date) dateByKey[key] = row.date;
+            });
+
+            if (entries.length) {
+                var team = '';
+                return entries.slice().sort(function (a, b) {
+                    return parseFloat(a.versionLabel) - parseFloat(b.versionLabel);
+                }).map(function (entry) {
+                    var key = smNormVersionKey(entry.versionLabel);
+                    if (teamByKey[key]) team = teamByKey[key];
+                    var pageTeam = smHistoryChangeValue(entry, ['team']);
+                    if (pageTeam !== null) team = smNormTeamValue(pageTeam);
+                    return {
+                        versionLabel: entry.versionLabel,
+                        date: entry.created || dateByKey[key] || '',
+                        team: team
+                    };
+                });
+            }
+
+            var carried = '';
+            return (soapRows || []).slice().sort(function (a, b) {
+                return parseFloat(a.versionLabel) - parseFloat(b.versionLabel);
+            }).map(function (row) {
+                if (row.team) carried = row.team;
                 return {
                     versionLabel: row.versionLabel,
                     date: row.date,
-                    team: row.team
+                    team: carried
                 };
-            }).sort(function (a, b) {
-                return parseFloat(a.versionLabel) - parseFloat(b.versionLabel);
             });
         }
 
@@ -6152,6 +6203,10 @@ function computeLMRNPS(rnpsGrouped) {
                 if (finalizeBtn) finalizeBtn.disabled = changed === 0;
                 if (summary) summary.textContent = 'Preview ready. Changes ' + changed + ', unchanged ' + same + ', skipped ' + skipped + ', failed ' + failed + '. Nothing has been written.';
                 smSetAssignmentBackfillStatus('Assignment Date preview ready. Changes ' + changed + '.');
+                if (!changed) {
+                    var changesOnly = document.getElementById('smAssignmentPreviewChangesOnly');
+                    if (changesOnly) changesOnly.checked = false;
+                }
                 smRenderAssignmentPreviewRows();
             } catch (err) {
                 console.warn('Assignment date preview skipped:', err);
