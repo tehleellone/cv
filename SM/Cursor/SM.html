@@ -5704,6 +5704,12 @@ function computeLMRNPS(rnpsGrouped) {
 
         var SM_ASSIGNMENT_FIX_EMAIL = 'tehleel.lone1@du.ae';
 
+        // MANUAL Assignment Date check.
+        // false = do not run. Dashboard load/refresh will skip this correction.
+        // true  = Admin runs the check once on load: Assignment Date = last Team assigned/changed date.
+        // After the check finishes, set this back to false before the next publish.
+        var SM_RUN_ASSIGNMENT_DATE_CHECK = false;
+
         function smStartOfToday() {
             var now = new Date();
             return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -5716,7 +5722,7 @@ function computeLMRNPS(rnpsGrouped) {
 
         function smAssignmentFixStorageKey() {
             var d = new Date();
-            return 'smAssignmentDateFix_' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+            return 'smAssignmentDateFixV5_' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
         }
 
         async function smSoapGetFieldVersions(listGuid, itemId, fieldName) {
@@ -5773,23 +5779,25 @@ function computeLMRNPS(rnpsGrouped) {
             return map;
         }
 
-        async function smLoadAssignmentVersionSnapshots(itemId) {
-            var html = await smFetchVersionsPageHtml(itemId);
-            var entries = smParseVersionsPageHtml(html);
-            if (!entries.length) {
-                entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
+        function smHistoryChangeValue(entry, labels) {
+            var changes = (entry && entry.changes) || [];
+            for (var i = 0; i < changes.length; i++) {
+                var label = String(changes[i].label || '').trim().toLowerCase();
+                if (labels.indexOf(label) >= 0) {
+                    var val = changes[i].newVal;
+                    if (val === '—' || val === '-') return '';
+                    return val || '';
+                }
             }
-            if (!entries.length) return [];
-            var guid = await smGetListGuid();
-            var teamSoap = await smSoapGetFieldVersions(guid, itemId, 'Team');
-            var asgSoap = await smSoapGetFieldVersions(guid, itemId, 'Assignment_Date');
-            if (!teamSoap.length) return [];
-            var teamMap = smSoapValueMap(teamSoap);
-            var asgMap = smSoapValueMap(asgSoap);
-            var ordered = entries.map(function (entry) {
+            return null;
+        }
+
+        function smSnapshotsFromHistoryEntries(entries, teamMap, asgMap) {
+            var ordered = (entries || []).map(function (entry) {
                 return {
                     date: entry.created,
-                    label: smNormVersionKey(entry.versionLabel)
+                    label: smNormVersionKey(entry.versionLabel),
+                    entry: entry
                 };
             }).sort(function (a, b) {
                 var da = smParseSpDate(a.date);
@@ -5800,14 +5808,35 @@ function computeLMRNPS(rnpsGrouped) {
             var team = '';
             var assignmentDate = '';
             return ordered.map(function (row) {
-                if (Object.prototype.hasOwnProperty.call(teamMap, row.label)) {
+                if (teamMap && Object.prototype.hasOwnProperty.call(teamMap, row.label)) {
                     team = smNormTeamValue(teamMap[row.label]);
                 }
-                if (Object.prototype.hasOwnProperty.call(asgMap, row.label)) {
+                if (asgMap && Object.prototype.hasOwnProperty.call(asgMap, row.label)) {
                     assignmentDate = asgMap[row.label] || '';
                 }
+                var teamChange = smHistoryChangeValue(row.entry, ['team']);
+                var asgChange = smHistoryChangeValue(row.entry, ['assignment date', 'assignment_date']);
+                if (teamChange !== null) team = smNormTeamValue(teamChange);
+                if (asgChange !== null) assignmentDate = asgChange;
                 return { date: row.date, team: team, assignmentDate: assignmentDate };
             });
+        }
+
+        async function smLoadAssignmentVersionSnapshots(itemId) {
+            var html = await smFetchVersionsPageHtml(itemId);
+            var entries = smParseVersionsPageHtml(html);
+            if (!entries.length) {
+                entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
+            }
+            if (!entries.length) return [];
+            var teamMap = {};
+            try {
+                var guid = await smGetListGuid();
+                teamMap = smSoapValueMap(await smSoapGetFieldVersions(guid, itemId, 'Team'));
+            } catch (soapErr) {
+                teamMap = {};
+            }
+            return smSnapshotsFromHistoryEntries(entries, teamMap, {});
         }
 
         function smTeamSetDateFromSnapshots(snapshots) {
@@ -5841,15 +5870,6 @@ function computeLMRNPS(rnpsGrouped) {
 
         function smResolveCorrectAssignmentDate(row, snapshots) {
             if (!snapshots || !snapshots.length) return '';
-            var previous = smPreviousAssignmentDate(snapshots);
-            if (previous) {
-                var prevDate = smParseSpDate(previous);
-                return prevDate ? prevDate.toISOString() : '';
-            }
-            if (row.assignmentDate && smSameCalendarDay(row.assignmentDate, new Date())) {
-                var todayDate = smParseSpDate(row.assignmentDate);
-                return todayDate ? todayDate.toISOString() : '';
-            }
             return smTeamSetDateFromSnapshots(snapshots);
         }
 
@@ -5860,19 +5880,14 @@ function computeLMRNPS(rnpsGrouped) {
         }
 
         async function smBackfillMissingAssignmentDates() {
+            if (!SM_RUN_ASSIGNMENT_DATE_CHECK) return;
             if (LOCAL_DEV_MODE) return;
             if (window._smAssignmentBackfillRunning) return;
-            var loginEmail = String((USER_CONTEXT && USER_CONTEXT.userEmail) || '').toLowerCase();
-            if (loginEmail !== SM_ASSIGNMENT_FIX_EMAIL) return;
-            try {
-                if (localStorage.getItem(smAssignmentFixStorageKey()) === 'done') return;
-            } catch (e) {}
+            if (!(USER_CONTEXT && USER_CONTEXT.isAdmin)) return;
             window._smAssignmentBackfillRunning = true;
             try {
                 var rows = (ALL_DATA || []).filter(function (row) {
-                    return row && row.spItemId &&
-                        String(row.modifiedByEmail || '').toLowerCase() === SM_ASSIGNMENT_FIX_EMAIL &&
-                        smSameCalendarDay(row.modified, new Date());
+                    return row && row.spItemId;
                 });
                 if (!rows.length) {
                     smSetAssignmentBackfillStatus('');
@@ -5888,7 +5903,7 @@ function computeLMRNPS(rnpsGrouped) {
                 var skipped = 0;
                 var failed = 0;
                 smSetAssignmentBackfillStatus('Checking Assignment Date… 0/' + rows.length);
-                await smMapPool(rows, 3, async function (row) {
+                await smMapPool(rows, 4, async function (row) {
                     try {
                         var snapshots = await smLoadAssignmentVersionSnapshots(row.spItemId);
                         var next = smResolveCorrectAssignmentDate(row, snapshots);
@@ -5910,10 +5925,9 @@ function computeLMRNPS(rnpsGrouped) {
                 });
                 if (updated && typeof applyFilters === 'function') applyFilters();
                 if (!failed && !skipped) {
-                    try { localStorage.setItem(smAssignmentFixStorageKey(), 'done'); } catch (e2) {}
-                    smSetAssignmentBackfillStatus(updated ? ('Assignment Date corrected on ' + updated + ' records.') : '');
+                    smSetAssignmentBackfillStatus(updated ? ('Assignment Date corrected on ' + updated + ' records. Set SM_RUN_ASSIGNMENT_DATE_CHECK back to false.') : 'Assignment Date check finished. Set SM_RUN_ASSIGNMENT_DATE_CHECK back to false.');
                 } else {
-                    smSetAssignmentBackfillStatus('Assignment Date checked. Updated ' + updated + ', skipped ' + skipped + ', failed ' + failed + '.');
+                    smSetAssignmentBackfillStatus('Assignment Date checked. Updated ' + updated + ', skipped ' + skipped + ', failed ' + failed + '. Set SM_RUN_ASSIGNMENT_DATE_CHECK back to false.');
                 }
             } catch (err) {
                 console.warn('Assignment date correction skipped:', err);
