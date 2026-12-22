@@ -8756,8 +8756,29 @@ if (window.TSM_SE_ACTIVE) {
             return !!window.RNPS_ELIGIBILITY_EDIT_ENABLED;
         }
 
+        function smBuildEditRnpsPocHtml(account) {
+            var selected = smNormalizeRnpsPoc(account && account.rnpsPoc);
+            var canEdit = smCanEditRnpsEligibility();
+            var html = '<div class="edit-field-card" id="editRnpsPocWrap" style="display:none;">' +
+                '<div class="edit-field-label">RNPS POC</div>';
+            if (canEdit) {
+                html += '<div style="display:flex;gap:1rem;flex-wrap:wrap;padding:4px 0 8px;">';
+                ['Primary', 'Secondary', 'Technical'].forEach(function (opt) {
+                    html += '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:600;color:var(--t1);">' +
+                        '<input type="radio" name="editRnpsPoc" value="' + opt + '"' + (selected === opt ? ' checked' : '') +
+                        ' onchange="smRefreshRnpsPocEmailPreview()"> ' + opt +
+                        '</label>';
+                });
+                html += '</div>';
+            } else {
+                html += '<div class="edit-field-value">' + selected + '</div>';
+            }
+            html += '<div id="editRnpsPocEmailPreview" style="font-size:12px;color:var(--t2);margin-top:4px;"></div></div>';
+            return html;
+        }
+
         function smBuildEditRnpsEligibilityHtml(account) {
-            var html = '<div id="editRnpsEligibilityWrap">';
+            var html = '<div id="editRnpsEligibilityWrap" style="display:contents;">';
             if (smCanEditRnpsEligibility()) {
                 html += '<div class="edit-field-card">' +
                     '<div class="edit-field-label">RNPS Eligibility</div>' +
@@ -8766,6 +8787,7 @@ if (window.TSM_SE_ACTIVE) {
                     '<option value="Yes"' + (account.rnpsEligibility === 'Yes' ? ' selected' : '') + '>Yes</option>' +
                     '<option value="No"' + (account.rnpsEligibility === 'No' ? ' selected' : '') + '>No</option>' +
                     '</select></div>';
+                html += smBuildEditRnpsPocHtml(account);
                 html += '<div class="edit-field-card" id="editRnpsNotEligibleReasonWrap" style="display:none;grid-column:1/-1;">' +
                     '<div class="edit-field-label">Reason for RNPS not Eligible *</div>' +
                     '<textarea class="filter-select" id="editRnpsNotEligibleReason" rows="3" placeholder="Enter reason..." style="resize:vertical;cursor:text;width:100%;font-size:14px;padding:12px 16px;">' +
@@ -8775,6 +8797,9 @@ if (window.TSM_SE_ACTIVE) {
                 html += '<div class="edit-field-card">' +
                     '<div class="edit-field-label">RNPS Eligibility</div>' +
                     '<div class="edit-field-value">' + (account.rnpsEligibility || '—') + '</div></div>';
+                if (smIsRnpsEligible(account.rnpsEligibility)) {
+                    html += smBuildEditRnpsPocHtml(account);
+                }
                 if (smIsRnpsNotEligible(account.rnpsEligibility)) {
                     html += '<div class="edit-field-card" style="grid-column:1/-1;">' +
                         '<div class="edit-field-label">Reason for RNPS not Eligible</div>' +
@@ -8836,18 +8861,17 @@ if (window.TSM_SE_ACTIVE) {
             var el = document.getElementById('editRnpsEligibility');
             var wrap = document.getElementById('editRnpsPocWrap');
             var reasonWrap = document.getElementById('editRnpsNotEligibleReasonWrap');
-            if (!wrap || !reasonWrap) return;
 
             var eligibility = el ? el.value : ((EDIT_ACCOUNT_DATA && EDIT_ACCOUNT_DATA.rnpsEligibility) || '');
             var isYes = smIsRnpsEligible(eligibility);
             var isNo = smIsRnpsNotEligible(eligibility);
 
-            wrap.style.display = isNo ? 'none' : '';
-            reasonWrap.style.display = isNo ? '' : 'none';
+            if (wrap) wrap.style.display = isYes ? '' : 'none';
+            if (reasonWrap) reasonWrap.style.display = isNo ? '' : 'none';
 
             document.querySelectorAll('input[name="editRnpsPoc"]').forEach(function (radio) {
-                radio.disabled = isNo;
-                if (isNo) radio.checked = false;
+                radio.disabled = !isYes;
+                if (!isYes) radio.checked = false;
             });
 
             if (isYes && !document.querySelector('input[name="editRnpsPoc"]:checked')) {
@@ -8857,9 +8881,38 @@ if (window.TSM_SE_ACTIVE) {
 
             var reasonEl = document.getElementById('editRnpsNotEligibleReason');
             if (reasonEl) reasonEl.required = isNo;
+            smRefreshRnpsPocEmailPreview();
         }
         window.onEditRnpsEligibilityChange = onEditRnpsEligibilityChange;
         window.smSyncEditRnpsFieldsUi = smSyncEditRnpsFieldsUi;
+
+        function smGetEditRnpsSelectedPoc() {
+            var checked = document.querySelector('input[name="editRnpsPoc"]:checked');
+            if (checked) return smNormalizeRnpsPoc(checked.value);
+            return smNormalizeRnpsPoc(EDIT_ACCOUNT_DATA && EDIT_ACCOUNT_DATA.rnpsPoc);
+        }
+
+        function smGetEditPocEmailForTag(tag) {
+            if (typeof syncEditPocFromDom === 'function') {
+                try { syncEditPocFromDom(); } catch (e) {}
+            }
+            var values = window.EDIT_POC_VALUES || {};
+            var account = EDIT_ACCOUNT_DATA || {};
+            if (tag === 'Secondary') return String(values.secondaryPocEmail || account.secondaryPocEmail || '').trim();
+            if (tag === 'Technical') return String(values.technicalPocEmail || account.technicalPocEmail || '').trim();
+            return String(values.pocEmail || account.pocEmail || '').trim();
+        }
+
+        function smRefreshRnpsPocEmailPreview() {
+            var box = document.getElementById('editRnpsPocEmailPreview');
+            if (!box) return;
+            var tag = smGetEditRnpsSelectedPoc();
+            var email = smGetEditPocEmailForTag(tag);
+            box.innerHTML = email
+                ? ('Survey email: <b>' + smEscapeHtml(email) + '</b>')
+                : ('Survey email: <span style="color:#ef4444;">No ' + tag + ' POC email on this account</span>');
+        }
+        window.smRefreshRnpsPocEmailPreview = smRefreshRnpsPocEmailPreview;
 
         function smNormalizeRnpsPoc(val) {
             const v = String(val || 'Primary').trim();
@@ -11770,16 +11823,6 @@ else if (sectionId === 'portalAnalyticsView') {
 
                 html += '<div class="edit-section-block">';
                 html += '<h3 class="table-title"><i data-lucide="users" style="width: 18px; height: 18px; display: inline-block; vertical-align: middle; margin-right: 6px;"></i>POC Details</h3>';
-                html += '<div class="filter-group" id="editRnpsPocWrap" style="margin-bottom: 1rem;">' +
-                    '<label class="filter-label">RNPS POC</label>' +
-                    '<div style="display:flex;gap:1.25rem;flex-wrap:wrap;padding:8px 0;">';
-                ['Primary', 'Secondary', 'Technical'].forEach(function (opt) {
-                    const selected = smNormalizeRnpsPoc(account.rnpsPoc) === opt;
-                    html += '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;font-weight:600;color:var(--t1);">' +
-                        '<input type="radio" name="editRnpsPoc" value="' + opt + '"' + (selected ? ' checked' : '') + '> ' + opt +
-                        '</label>';
-                });
-                html += '</div></div>';
                 html += '<div class="filter-group" style="margin-bottom: 1rem; max-width: 360px;">' +
                     '<label class="filter-label">POC Category</label>' +
                     '<select class="filter-select" id="editPocCategory" onchange="onEditPocCategoryChange()" style="font-size: 14px; padding: 10px;">' +
@@ -11976,11 +12019,12 @@ else if (sectionId === 'portalAnalyticsView') {
                     const contactAttrs = isContact
                         ? ' placeholder="+971501234567" maxlength="13" oninput="formatPhoneNumber(this)"'
                         : '';
-                    html += '<div class="filter-group"><label class="filter-label">' + pair[0] + '</label><input type="' + inputType + '" class="filter-select" id="' + inputId + '" value="' + String(val).replace(/"/g, '&quot;') + '"' + contactAttrs + ' style="cursor:text;font-size:14px;padding:12px 16px;"></div>';
+                    html += '<div class="filter-group"><label class="filter-label">' + pair[0] + '</label><input type="' + inputType + '" class="filter-select" id="' + inputId + '" value="' + String(val).replace(/"/g, '&quot;') + '"' + contactAttrs + (idx === 1 ? ' oninput="smRefreshRnpsPocEmailPreview()"' : '') + ' style="cursor:text;font-size:14px;padding:12px 16px;"></div>';
                 });
             }
             html += '</div></div>';
             wrap.innerHTML = html;
+            if (typeof smRefreshRnpsPocEmailPreview === 'function') smRefreshRnpsPocEmailPreview();
         }
 
         function smGetPocFieldGroups() {
