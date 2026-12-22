@@ -2691,6 +2691,19 @@
                             <span>Please wait while we verify your permissions...</span>
                         </p>
 
+                        <button type="button" id="goToDoaLogin" class="landing-btn btn-primary-enhanced" style="display:none; margin-top: 12px; background: linear-gradient(135deg, #7c3aed, #6d28d9);">
+                            <span class="btn-icon">
+                                <i data-lucide="user-check" style="width: 20px; height: 20px;"></i>
+                            </span>
+                            <span class="btn-text">Login as DOA</span>
+                            <span class="btn-shine"></span>
+                        </button>
+                        <div id="doaPickerPanel" style="display:none; margin-top:12px; padding:14px;
+                          background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px;">
+                          <div style="font-size:12px;font-weight:700;color:var(--t2);margin-bottom:8px;">Select who you are covering</div>
+                          <div id="doaPickerList" style="display:flex;flex-direction:column;gap:8px;"></div>
+                        </div>
+
                         <button type="button" id="goToAccountSearch" class="landing-btn btn-primary-enhanced" style="margin-top: 12px; background: linear-gradient(135deg, #10b981, #059669);">
                             <span class="btn-icon">
                                 <i data-lucide="search" style="width: 20px; height: 20px;"></i>
@@ -6254,23 +6267,21 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
             return false;
         }
 
-        /** Priority: active DOA delegation beats delegate's own Access_Control row. */
-        function smResolveAccessControl(allResults, loginEmail) {
+        function smCollectActiveDoaRows(allResults, loginEmail) {
             var emailLower = smNormalizeDoaEmail(loginEmail);
-            var doaRows = (allResults || []).filter(function (r) {
+            return (allResults || []).filter(function (r) {
                 return smEmailsMatch(r.DOA, emailLower) && smAccessControlDoaActive(r);
             });
-            if (doaRows.length) {
-                var delegator = doaRows.find(function (r) {
-                    return normalizeSmRole(r.Role) === 'Line Manager';
-                }) || doaRows[0];
-                return { record: delegator, doaMode: true, doaRows: doaRows };
-            }
+        }
+
+        /** Default login uses the person's own Access_Control row. DOA is a separate landing action. */
+        function smResolveAccessControl(allResults, loginEmail) {
+            var emailLower = smNormalizeDoaEmail(loginEmail);
             var own = (allResults || []).find(function (r) {
                 return smEmailsMatch(r.UserEmailID, emailLower);
             });
-            if (own) return { record: own, doaMode: false, doaRows: [] };
-            return { record: null, doaMode: false, doaRows: [] };
+            if (own) return { record: own, doaMode: false, doaRows: smCollectActiveDoaRows(allResults, loginEmail) };
+            return { record: null, doaMode: false, doaRows: smCollectActiveDoaRows(allResults, loginEmail) };
         }
 
         /** Apply Access_Control row to USER_CONTEXT (optional DOA acting-as-delegator). */
@@ -6392,29 +6403,24 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
             const accessListTitle = 'Access_Control';
 
             function finishAccessLoad(allResults) {
+                window._smAccessControlRows = allResults || [];
+                window._smDoaCandidates = smCollectActiveDoaRows(allResults, userEmail);
                 var resolved = smResolveAccessControl(allResults, userEmail);
-                if (resolved.record && resolved.doaMode) {
-                    smResolveSiteUserTitle(resolved.record.UserEmailID, function (spTitle) {
-                        USER_CONTEXT.doaPersonName = spTitle ||
-                            (!smLooksLikeRoleTitle(resolved.record.Title) ? String(resolved.record.Title).trim() : '');
-                        smApplyAccessControlRecord(resolved.record, userEmail, userName, true);
-                        console.log('[✓] DOA access (active):', userEmail, '→ acting as', USER_CONTEXT.userName,
-                            '| Role:', USER_CONTEXT.role, '| Delegator email:', resolved.record.UserEmailID);
-                        callback(true);
-                    });
-                    return;
-                }
                 if (resolved.record) {
                     smApplyAccessControlRecord(resolved.record, userEmail, userName, false);
-                    console.log('[✓] Access granted (own row):', userEmail, '| Role:', USER_CONTEXT.role);
+                    console.log('[✓] Access granted (own row):', userEmail, '| Role:', USER_CONTEXT.role,
+                        '| Active DOA covers:', (window._smDoaCandidates || []).length);
                     callback(true);
                     return;
                 }
-                var inactiveDoa = (allResults || []).filter(function (r) {
-                    return smEmailsMatch(r.DOA, userEmail) && !smAccessControlDoaActive(r);
-                });
-                if (inactiveDoa.length) {
-                    console.log('[DOA] Listed as DOA but DOA_ACTIVE is No — using own access only.');
+                if ((window._smDoaCandidates || []).length) {
+                    USER_CONTEXT.realUserEmail = userEmail;
+                    USER_CONTEXT.realUserName = userName;
+                    USER_CONTEXT.userEmail = userEmail;
+                    USER_CONTEXT.userName = userName;
+                    console.log('[DOA] No own Access_Control row; DOA login available for', window._smDoaCandidates.length, 'person(s).');
+                    callback(false);
+                    return;
                 }
                 console.log('Not in Access_Control, checking if LM/SM...');
                 checkIfLineOrServiceManager(userName, callback);
@@ -6765,6 +6771,99 @@ else if (USER_CONTEXT.role === 'Account Manager' || USER_CONTEXT.role === 'Accou
                     (USER_CONTEXT.userEmail || '').toLowerCase()
                 ) ? 'block' : 'none';
             }
+
+            smRenderDoaLandingControls();
+        }
+
+        function smDoaCandidateLabel(row) {
+            return row._doaDisplayName || row.UserEmailID || 'Unknown';
+        }
+
+        function smResolveDoaCandidateNames(done) {
+            var rows = window._smDoaCandidates || [];
+            if (!rows.length) { done(); return; }
+            var left = rows.length;
+            rows.forEach(function (row) {
+                smResolveSiteUserTitle(row.UserEmailID, function (title) {
+                    row._doaDisplayName = title ||
+                        (!smLooksLikeRoleTitle(row.Title) ? String(row.Title || '').trim() : '') ||
+                        row.UserEmailID || '';
+                    left--;
+                    if (left <= 0) done();
+                });
+            });
+        }
+
+        function smRenderDoaLandingControls() {
+            var btn = document.getElementById('goToDoaLogin');
+            var panel = document.getElementById('doaPickerPanel');
+            var list = document.getElementById('doaPickerList');
+            if (!btn) return;
+            var rows = window._smDoaCandidates || [];
+            if (panel) panel.style.display = 'none';
+            if (!rows.length) {
+                btn.style.display = 'none';
+                return;
+            }
+            smResolveDoaCandidateNames(function () {
+                btn.style.display = 'flex';
+                btn.disabled = false;
+                if (rows.length === 1) {
+                    btn.querySelector('.btn-text').textContent = 'Login as DOA — ' + smDoaCandidateLabel(rows[0]);
+                    btn.onclick = function () { smStartDoaLogin(rows[0]); };
+                } else {
+                    btn.querySelector('.btn-text').textContent = 'Login as DOA — Select';
+                    btn.onclick = function () {
+                        if (!panel || !list) return;
+                        panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+                        list.innerHTML = '';
+                        rows.forEach(function (row) {
+                            var b = document.createElement('button');
+                            b.type = 'button';
+                            b.className = 'export-btn';
+                            b.style.cssText = 'width:100%;justify-content:flex-start;padding:10px 12px;font-size:.82rem;';
+                            b.textContent = smDoaCandidateLabel(row) + '  ·  ' + (normalizeSmRole(row.Role || row.Title) || '');
+                            b.onclick = function () { smStartDoaLogin(row); };
+                            list.appendChild(b);
+                        });
+                        if (typeof lucide !== 'undefined') lucide.createIcons();
+                    };
+                }
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+            });
+        }
+
+        function smLaunchPortalForCurrentRole() {
+            if (USER_CONTEXT.role === 'Admin' || USER_CONTEXT.role === 'Line Manager' || USER_CONTEXT.role === 'Service Manager' || USER_CONTEXT.role === 'Read Only' || USER_CONTEXT.role === 'TSM Manager' || USER_CONTEXT.role === 'Auditor' || USER_CONTEXT.role === 'TSM_SE_Viewer' || isPsdRole(USER_CONTEXT.role) || isRcRole(USER_CONTEXT.role)) {
+                showDashboard();
+            } else if (USER_CONTEXT.role === 'Account Manager' || USER_CONTEXT.role === 'Account Director') {
+                showAMDashboard();
+            }
+        }
+
+        function smStartDoaLogin(row) {
+            if (!row) return;
+            var loginEmail = USER_CONTEXT.realUserEmail || USER_CONTEXT.userEmail;
+            var loginName = USER_CONTEXT.realUserName || USER_CONTEXT.userName;
+            USER_CONTEXT.doaPersonName = smDoaCandidateLabel(row);
+            smApplyAccessControlRecord(row, loginEmail, loginName, true);
+            if (typeof smApplyFullscreenUiForRole === 'function') smApplyFullscreenUiForRole();
+            console.log('[✓] DOA login:', loginEmail, '→', USER_CONTEXT.userName, '| Role:', USER_CONTEXT.role);
+
+            function afterLoad() {
+                if (typeof smAlignDoaIdentityFromAccounts === 'function') smAlignDoaIdentityFromAccounts();
+                smLaunchPortalForCurrentRole();
+            }
+
+            if (USER_CONTEXT.role === 'Account Manager' || USER_CONTEXT.role === 'Account Director') {
+                if (typeof initAMView === 'function') {
+                    Promise.resolve(initAMView()).then(afterLoad).catch(afterLoad);
+                } else afterLoad();
+                return;
+            }
+            if (typeof init === 'function') {
+                Promise.resolve(init()).then(afterLoad).catch(afterLoad);
+            } else afterLoad();
         }
 
         function showDashboard() {
