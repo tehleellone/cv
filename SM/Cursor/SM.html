@@ -5684,64 +5684,62 @@ function computeLMRNPS(rnpsGrouped) {
             return map;
         }
 
+        function smSameCalendarDay(a, b) {
+            var da = smParseSpDate(a);
+            var db = smParseSpDate(b);
+            if (!da || !db) return false;
+            return da.getFullYear() === db.getFullYear() &&
+                da.getMonth() === db.getMonth() &&
+                da.getDate() === db.getDate();
+        }
+
+        function smIsBadCreatedAssignmentDate(row) {
+            if (!row || !row.assignmentDate || !row.created) return false;
+            if (!smSameCalendarDay(row.assignmentDate, row.created)) return false;
+            var created = smParseSpDate(row.created);
+            if (!created) return false;
+            var cutoff = new Date(2026, 11, 22);
+            return created < cutoff;
+        }
+
         async function smBackfillMissingAssignmentDates() {
+            return;
             if (LOCAL_DEV_MODE) return;
             if (window._smAssignmentBackfillRunning) return;
+            if (!(USER_CONTEXT && USER_CONTEXT.isAdmin)) return;
             window._smAssignmentBackfillRunning = true;
             try {
-                var rows = (ALL_DATA || []).filter(function (r) {
-                    return r && r.spItemId && !r.assignmentDate;
-                });
+                var rows = (ALL_DATA || []).filter(smIsBadCreatedAssignmentDate);
                 if (!rows.length) {
-                    smSetAssignmentBackfillStatus('');
-                    return;
-                }
-                var histMap = {};
-                try {
-                    histMap = smAssignmentDatesFromHistoryItems(await smFetchAllAccountHistoryForAssignment());
-                } catch (histErr) {
-                    histMap = {};
-                }
-                var toSave = [];
-                rows.forEach(function (row) {
-                    var iso = histMap[row.code] || '';
-                    if (!iso) {
-                        var created = smParseSpDate(row.created);
-                        if (created) iso = created.toISOString();
-                    }
-                    if (!iso) return;
-                    row.assignmentDate = iso;
-                    row.assignmentDays = smAssignmentDaysPassed(iso);
-                    toSave.push(row);
-                });
-                if (typeof applyFilters === 'function') applyFilters();
-                if (!toSave.length || !(USER_CONTEXT && USER_CONTEXT.isAdmin)) {
                     smSetAssignmentBackfillStatus('');
                     return;
                 }
                 var digest = await smGetAssignmentBackfillDigest();
                 if (!digest) {
-                    smSetAssignmentBackfillStatus('Dates are on screen. SharePoint was not updated.');
+                    smSetAssignmentBackfillStatus('Could not clear the incorrect Assignment Date values.');
                     return;
                 }
-                var saved = 0;
+                var cleared = 0;
                 var failed = 0;
-                smSetAssignmentBackfillStatus('Saving Assignment Date to SharePoint…');
-                await smMapPool(toSave, 12, async function (row) {
+                smSetAssignmentBackfillStatus('Clearing incorrect Assignment Date values…');
+                await smMapPool(rows, 12, async function (row) {
                     try {
-                        await smPatchListItem(row.spItemId, digest, { Assignment_Date: row.assignmentDate });
-                        saved++;
+                        await smPatchListItem(row.spItemId, digest, { Assignment_Date: null });
+                        row.assignmentDate = '';
+                        row.assignmentDays = null;
+                        cleared++;
                     } catch (saveErr) {
                         failed++;
                     }
-                    var done = saved + failed;
-                    if (done === toSave.length || done % 100 === 0) {
-                        smSetAssignmentBackfillStatus('Saving Assignment Date to SharePoint… ' + saved + '/' + toSave.length);
+                    var done = cleared + failed;
+                    if (done === rows.length || done % 100 === 0) {
+                        smSetAssignmentBackfillStatus('Clearing incorrect Assignment Date values… ' + cleared + '/' + rows.length);
                     }
                 });
-                smSetAssignmentBackfillStatus(failed ? ('Saved ' + saved + ' to SharePoint. ' + failed + ' failed.') : '');
+                if (typeof applyFilters === 'function') applyFilters();
+                smSetAssignmentBackfillStatus(failed ? ('Cleared ' + cleared + '. ' + failed + ' failed.') : '');
             } catch (err) {
-                console.warn('Assignment date backfill skipped:', err);
+                console.warn('Assignment date cleanup skipped:', err);
                 smSetAssignmentBackfillStatus('');
             } finally {
                 window._smAssignmentBackfillRunning = false;
