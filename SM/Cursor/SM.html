@@ -1143,38 +1143,61 @@
             color: var(--t2)
         }
 
+        .stat-card.sm-staff-card {
+            min-width: 230px;
+        }
         .sm-staff-lines {
-            margin-top: .5rem;
+            margin-top: .55rem;
             display: flex;
             flex-direction: column;
-            gap: .28rem;
+            gap: .35rem;
         }
         .sm-staff-line {
-            font-size: .68rem;
-            line-height: 1.35;
+            display: grid;
+            grid-template-columns: 16px minmax(0, 1fr) auto;
+            align-items: center;
+            column-gap: 6px;
+            font-size: .7rem;
+            line-height: 1.2;
             color: var(--t2);
             font-weight: 600;
+            white-space: nowrap;
         }
-        .sm-staff-line .sm-staff-ok { color: #10b981; font-weight: 800; }
-        .sm-staff-line .sm-staff-short { color: #ef4444; font-weight: 800; }
-        .sm-staff-info {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 14px;
-            height: 14px;
-            margin-right: 4px;
-            border-radius: 50%;
-            border: 1px solid var(--border);
-            background: var(--bg-secondary);
-            color: var(--acc);
-            font-size: 9px;
+        .sm-staff-main { min-width: 0; }
+        .sm-staff-main b { color: var(--t1); font-weight: 800; }
+        .sm-staff-ok,
+        .sm-staff-short,
+        .sm-staff-match {
+            font-size: .64rem;
             font-weight: 800;
-            font-style: italic;
+            padding: 2px 6px;
+            border-radius: 999px;
+            line-height: 1.3;
+        }
+        .sm-staff-ok { color: #047857; background: rgba(16,185,129,.14); }
+        .sm-staff-short { color: #b91c1c; background: rgba(239,68,68,.12); }
+        .sm-staff-match { color: #047857; background: rgba(16,185,129,.14); }
+        .sm-staff-info {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 16px !important;
+            height: 16px !important;
+            min-width: 16px !important;
+            min-height: 16px !important;
+            max-width: 16px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border-radius: 50% !important;
+            border: 1px solid var(--border) !important;
+            background: var(--bg-secondary) !important;
+            color: var(--acc) !important;
+            font-size: 10px !important;
+            font-weight: 800 !important;
+            font-style: italic !important;
+            line-height: 1 !important;
             cursor: pointer;
-            vertical-align: middle;
-            padding: 0;
-            line-height: 1;
+            box-shadow: none !important;
         }
 
         .stat-col {
@@ -7683,17 +7706,20 @@ if (role === 'Line Manager') {
         }
 
         function smStaffingLine(teamKey, teamLabel, current, required) {
-            var info = '<button type="button" class="sm-staff-info" title="Show service managers" onclick="smShowSmStaffingPopup(\'' + teamKey + '\');return false;">i</button>';
-            if (required == null) {
-                return '<div class="sm-staff-line">' + info + teamLabel + ': <b>' + current + '</b></div>';
+            var info = '<span class="sm-staff-info" role="button" tabindex="0" title="Show service managers" onclick="smShowSmStaffingPopup(\'' + teamKey + '\');return false;">i</span>';
+            var main = required == null
+                ? '<span class="sm-staff-main">' + teamLabel + ': <b>' + current + '</b></span>'
+                : '<span class="sm-staff-main">' + teamLabel + ': <b>' + current + '</b> / ' + required + '</span>';
+            var status = '';
+            if (required != null) {
+                var shortfall = required - current;
+                status = shortfall > 0
+                    ? '<span class="sm-staff-short">Short ' + shortfall + '</span>'
+                    : (shortfall < 0
+                        ? '<span class="sm-staff-ok">+' + Math.abs(shortfall) + '</span>'
+                        : '<span class="sm-staff-match">OK</span>');
             }
-            var shortfall = required - current;
-            var status = shortfall > 0
-                ? '<span class="sm-staff-short">Shortfall ' + shortfall + '</span>'
-                : (shortfall < 0
-                    ? '<span class="sm-staff-ok">Over by ' + Math.abs(shortfall) + '</span>'
-                    : '<span class="sm-staff-ok">Matching</span>');
-            return '<div class="sm-staff-line">' + info + teamLabel + ': <b>' + current + '</b> / ' + required + ' reqd · ' + status + '</div>';
+            return '<div class="sm-staff-line">' + info + main + status + '</div>';
         }
 
         window.smShowSmStaffingPopup = function (teamKey) {
@@ -7815,7 +7841,7 @@ if (role === 'Line Manager') {
                     <div class="stat-value">${new Set(filtered.map(a => a.lm).filter(Boolean)).size}</div>
                     <div class="stat-subtitle">Active Managers</div>
                 </div>
-                <div class="stat-card">
+                <div class="stat-card sm-staff-card">
                     <div class="stat-label">Service Managers</div>
                     <div class="stat-value">${new Set(filtered.map(a => a.sm).filter(Boolean)).size}</div>
                     <div class="stat-subtitle">Active Managers</div>
