@@ -5299,6 +5299,23 @@ function computeLMRNPS(rnpsGrouped) {
             return String(raw).replace(/\u00a0/g, ' ').trim();
         }
 
+        function smAssignmentDaysPassed(iso) {
+            if (!iso) return null;
+            var d = new Date(iso);
+            if (isNaN(d.getTime())) return null;
+            var start = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+            var today = new Date();
+            var end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            return Math.max(0, Math.round((end - start) / 86400000));
+        }
+
+        function smFormatAssignmentDate(iso) {
+            if (!iso) return '';
+            var d = new Date(iso);
+            if (isNaN(d.getTime())) return String(iso);
+            return d.toLocaleDateString('en-GB');
+        }
+
         async function fetchData() {
             // ===== LOCAL DEV MODE: Return fake data =====
             if (LOCAL_DEV_MODE) {
@@ -5321,7 +5338,7 @@ function computeLMRNPS(rnpsGrouped) {
                 "AccountType,RNPS_Eligibility,RNPS_POC,RNPS_Not_Eligible_Reason," +
                 smRevenueMonthSelectCsv() + "," +
                 "Request_x0020_Status,Request_x0020_Type,Reject_New_Account_Reason," +
-                "Segment,Account_Source,TSM_SE_ITEM_ID,Dashboard_Active&" +
+                "Segment,Account_Source,TSM_SE_ITEM_ID,Dashboard_Active,Assignment_Date&" +
                 "$expand=Line_x0020_Manager,Service_x0020_Manager,Secondary_x0020_Service_x0020_Ma,Account_x0020_Manager,Account_x0020_Director&" +
                 "$top=10000";
 
@@ -5388,6 +5405,8 @@ function computeLMRNPS(rnpsGrouped) {
                     adEmail: item.Account_x0020_Director ? (item.Account_x0020_Director.EMail || '') : '',
                     proposedTeam: item.Proposed_x0020_Team || '',
                     transferRequestDate: item.Transfer_Request_Date ? new Date(item.Transfer_Request_Date) : null,
+                    assignmentDate: item.Assignment_Date || '',
+                    assignmentDays: smAssignmentDaysPassed(item.Assignment_Date),
                     pocName: item.POC_x0020_Name || '',
                     pocEmail: item.POC_x0020_Email_x0020_ID || '',
                     pocPhone: item.POC_x0020_Contact_x0020_No || '',
@@ -9139,6 +9158,23 @@ if (window.TSM_SE_ACTIVE) {
                     width: 150
                 },
                 {
+                    field: 'assignmentDate',
+                    headerName: 'Assignment Date',
+                    width: 140,
+                    valueFormatter: function (params) {
+                        return smFormatAssignmentDate(params.value);
+                    }
+                },
+                {
+                    field: 'assignmentDays',
+                    headerName: 'Days Since Assignment',
+                    width: 160,
+                    type: 'numericColumn',
+                    valueFormatter: function (params) {
+                        return params.value === null || params.value === undefined || params.value === '' ? '' : String(params.value);
+                    }
+                },
+                {
                     headerName: 'POC Details',
                     children: smGetPocColumnDefs()
                 },
@@ -9574,6 +9610,12 @@ ${USER_CONTEXT.userName}`
             }
             if (field === 'parent') {
                 return row.parent || '-';
+            }
+            if (field === 'assignmentDate') {
+                return smFormatAssignmentDate(raw);
+            }
+            if (field === 'assignmentDays') {
+                return raw === null || raw === undefined || raw === '' ? '' : String(raw);
             }
             if (colDef.type === 'numericColumn' || field === 'avg') {
                 return formatCurrency(raw || 0);
@@ -11589,6 +11631,16 @@ else if (sectionId === 'portalAnalyticsView') {
                 }
             } catch (err) {
                 console.error('[smShowItemHistoryForList]', err);
+                try {
+                    var codeGuess = String(heading || '').split('·')[0].trim();
+                    var histRows = await smFetchAccountHistoryEntries(codeGuess);
+                    if (histRows.length) {
+                        smRenderAccountHistoryFallback(histRows, body);
+                        return;
+                    }
+                } catch (histErr) {
+                    console.warn('[smShowItemHistoryForList] Account_History fallback failed', histErr);
+                }
                 var openLink = '';
                 try {
                     var listGuid = await smGetListGuidFor(listTitle);
@@ -11599,6 +11651,45 @@ else if (sectionId === 'portalAnalyticsView') {
                     '</div>';
             }
         };
+
+        async function smFetchAccountHistoryEntries(accountCode) {
+            var code = String(accountCode || '').trim();
+            if (!code) return [];
+            var url = SP_URL + "/_api/web/lists/getbytitle('Account_History')/items?" +
+                "$select=Title,Customer_Name,Event_Type,Event_Description,Done_By,Event_Date,Old_SM,New_SM,Old_Team,New_Team,Reason,Created&" +
+                "$filter=Title eq '" + code.replace(/'/g, "''") + "'&$orderby=Event_Date desc&$top=200";
+            var res = await fetch(url, {
+                headers: { 'Accept': 'application/json;odata=verbose' },
+                credentials: 'include'
+            });
+            if (!res.ok) throw new Error('Account history list is not readable (' + res.status + ')');
+            var data = await res.json();
+            return (data.d.results || []).map(function (row, idx) {
+                var changes = [];
+                if (row.Event_Description) changes.push({ label: 'Details', oldVal: '', newVal: row.Event_Description });
+                if (row.Old_Team || row.New_Team) changes.push({ label: 'Team', oldVal: row.Old_Team || '—', newVal: row.New_Team || '—' });
+                if (row.Old_SM || row.New_SM) changes.push({ label: 'Service Manager', oldVal: row.Old_SM || '—', newVal: row.New_SM || '—' });
+                if (row.Reason) changes.push({ label: 'Reason', oldVal: '', newVal: row.Reason });
+                return {
+                    versionId: idx,
+                    versionLabel: row.Event_Type || 'Event',
+                    created: row.Event_Date || row.Created,
+                    editor: row.Done_By || '',
+                    changes: changes,
+                    isCurrent: idx === 0
+                };
+            });
+        }
+
+        function smRenderAccountHistoryFallback(entries, container, note) {
+            var html = '<div style="font-size:12px;color:var(--t3);margin-bottom:12px;line-height:1.45;">' +
+                (note || 'SharePoint version history needs extra list rights. Showing portal Account History instead.') +
+                '</div>';
+            container.innerHTML = html;
+            var wrap = document.createElement('div');
+            container.appendChild(wrap);
+            smRenderItemHistoryTimeline(entries, wrap);
+        }
 
         async function smShowItemHistory() {
             const account = EDIT_ACCOUNT_DATA;
@@ -11624,6 +11715,15 @@ else if (sectionId === 'portalAnalyticsView') {
                 smRenderItemHistoryTimeline(entries, body);
             } catch (err) {
                 console.error('[smShowItemHistory]', err);
+                try {
+                    var histRows = await smFetchAccountHistoryEntries(code);
+                    if (histRows.length) {
+                        smRenderAccountHistoryFallback(histRows, body);
+                        return;
+                    }
+                } catch (histErr) {
+                    console.warn('[smShowItemHistory] Account_History fallback failed', histErr);
+                }
                 var openLink = '';
                 try {
                     var itemId = account.spItemId;
@@ -13294,9 +13394,9 @@ else if (sectionId === 'portalAnalyticsView') {
     </div><!-- End SharePoint Compatibility Wrapper -->
     <!-- Modular view scripts -->
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-pending-escalation.js"></script>
-<script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/pending.js"></script>
+<script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/pending.js?v=asg1"></script>
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/am-ad.js?v=amad3"></script>
-<script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/transfer.js?v=tsmse15"></script>
+<script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/transfer.js?v=tsmse16"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs7"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/analytics.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
