@@ -1157,6 +1157,25 @@
         }
         .sm-staff-line .sm-staff-ok { color: #10b981; font-weight: 800; }
         .sm-staff-line .sm-staff-short { color: #ef4444; font-weight: 800; }
+        .sm-staff-info {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            height: 14px;
+            margin-right: 4px;
+            border-radius: 50%;
+            border: 1px solid var(--border);
+            background: var(--bg-secondary);
+            color: var(--acc);
+            font-size: 9px;
+            font-weight: 800;
+            font-style: italic;
+            cursor: pointer;
+            vertical-align: middle;
+            padding: 0;
+            line-height: 1;
+        }
 
         .stat-col {
             display: flex;
@@ -4876,7 +4895,7 @@ let charts = {};
                         team: item.Team || '',
                         email: item.Email_ID || '',
                         userId: item.User_ID || '',
-                        status: item.Status || ''
+                        status: parseChoiceField(item.Status) || ''
                     });
                 });
                 SM_MAPPING_DATA.sort(function(a, b) { return a.name.localeCompare(b.name); });
@@ -7639,25 +7658,34 @@ if (role === 'Line Manager') {
         }
 
         function smMappingRowIsActive(row) {
-            var s = String(row && row.status || '').trim().toLowerCase();
-            if (!s) return true;
-            return !(s === 'inactive' || s === 'left' || s === 'resigned' || s === 'no' || s === 'exited');
+            var raw = row && row.status;
+            var s = (typeof parseChoiceField === 'function' ? parseChoiceField(raw) : String(raw || '')).trim().toLowerCase();
+            return s === 'active' || s === 'yes' || s === 'true';
         }
 
-        function smCountMappedServiceManagers(teamKey) {
+        function smListMappedServiceManagers(teamKey) {
             var seen = {};
+            var list = [];
             (window.SM_MAPPING_DATA || SM_MAPPING_DATA || []).forEach(function (row) {
                 if (!smMappingRowIsActive(row)) return;
                 if (smNormalizeMappingTeam(row.team) !== teamKey) return;
                 var key = String(row.email || row.name || '').trim().toLowerCase();
-                if (key) seen[key] = true;
+                if (!key || seen[key]) return;
+                seen[key] = true;
+                list.push(row);
             });
-            return Object.keys(seen).length;
+            list.sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || '')); });
+            return list;
         }
 
-        function smStaffingLine(teamLabel, current, required) {
+        function smCountMappedServiceManagers(teamKey) {
+            return smListMappedServiceManagers(teamKey).length;
+        }
+
+        function smStaffingLine(teamKey, teamLabel, current, required) {
+            var info = '<button type="button" class="sm-staff-info" title="Show service managers" onclick="smShowSmStaffingPopup(\'' + teamKey + '\');return false;">i</button>';
             if (required == null) {
-                return '<div class="sm-staff-line">' + teamLabel + ': <b>' + current + '</b> in Account Mapping</div>';
+                return '<div class="sm-staff-line">' + info + teamLabel + ': <b>' + current + '</b></div>';
             }
             var shortfall = required - current;
             var status = shortfall > 0
@@ -7665,8 +7693,34 @@ if (role === 'Line Manager') {
                 : (shortfall < 0
                     ? '<span class="sm-staff-ok">Over by ' + Math.abs(shortfall) + '</span>'
                     : '<span class="sm-staff-ok">Matching</span>');
-            return '<div class="sm-staff-line">' + teamLabel + ': <b>' + current + '</b> / ' + required + ' reqd · ' + status + '</div>';
+            return '<div class="sm-staff-line">' + info + teamLabel + ': <b>' + current + '</b> / ' + required + ' reqd · ' + status + '</div>';
         }
+
+        window.smShowSmStaffingPopup = function (teamKey) {
+            var rows = smListMappedServiceManagers(teamKey);
+            var existing = document.getElementById('smStaffingModal');
+            if (existing) existing.remove();
+            var modal = document.createElement('div');
+            modal.id = 'smStaffingModal';
+            modal.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+            var body = rows.length
+                ? rows.map(function (r, i) {
+                    return '<tr><td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + (i + 1) + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);font-weight:700;">' + String(r.name || '').replace(/</g, '&lt;') + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.email || '—').replace(/</g, '&lt;') + '</td></tr>';
+                }).join('')
+                : '<tr><td colspan="3" style="padding:14px;color:var(--t3);">No active service managers</td></tr>';
+            modal.innerHTML = '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;width:100%;max-width:560px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--ch);">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border);">' +
+                '<div style="font-weight:800;color:var(--t1);">' + teamKey + ' · ' + rows.length + ' active</div>' +
+                '<button type="button" onclick="document.getElementById(\'smStaffingModal\').remove()" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Close</button></div>' +
+                '<div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr>' +
+                '<th style="text-align:left;padding:8px;color:var(--t3);">#</th><th style="text-align:left;padding:8px;color:var(--t3);">Name</th><th style="text-align:left;padding:8px;color:var(--t3);">Email</th>' +
+                '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+            modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+            if (typeof window.smMountPopup === 'function') window.smMountPopup(modal);
+            else document.body.appendChild(modal);
+        };
 
         function smBuildSmStaffingTileHtml() {
             var role = USER_CONTEXT && USER_CONTEXT.role;
@@ -7678,9 +7732,9 @@ if (role === 'Line Manager') {
             var me = smCountMappedServiceManagers('TSM_ME');
             var dsm = smCountMappedServiceManagers('DSM');
             var html = '<div class="sm-staff-lines">';
-            html += smStaffingLine('TSM_SE', se, 20);
-            html += smStaffingLine('TSM_ME', me, 30);
-            html += smStaffingLine('DSM', dsm, null);
+            html += smStaffingLine('TSM_SE', 'TSM_SE', se, 20);
+            html += smStaffingLine('TSM_ME', 'TSM_ME', me, 30);
+            html += smStaffingLine('DSM', 'DSM', dsm, null);
             html += '</div>';
             return html;
         }
