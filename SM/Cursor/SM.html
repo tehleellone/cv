@@ -6280,13 +6280,13 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
             USER_CONTEXT.realUserName = loginName || USER_CONTEXT.realUserName || '';
             if (doaMode) {
                 USER_CONTEXT.doaForEmail = accessRecord.UserEmailID || '';
-                USER_CONTEXT.doaForName = accessRecord.Title || '';
+                USER_CONTEXT.doaForName = USER_CONTEXT.doaPersonName || accessRecord.UserEmailID || '';
             } else {
                 USER_CONTEXT.doaForEmail = '';
                 USER_CONTEXT.doaForName = '';
             }
 
-            USER_CONTEXT.role = normalizeSmRole(accessRecord.Role || 'none');
+            USER_CONTEXT.role = normalizeSmRole(accessRecord.Role || accessRecord.Title || 'none');
             USER_CONTEXT.isAM = (USER_CONTEXT.role === 'Account Manager');
             USER_CONTEXT.isAD = (USER_CONTEXT.role === 'Account Director');
             USER_CONTEXT.isAdmin = (USER_CONTEXT.role === 'Admin');
@@ -6309,9 +6309,12 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
             }
 
             USER_CONTEXT.userEmail = loginEmail || USER_CONTEXT.userEmail;
-            USER_CONTEXT.userName = (doaMode && accessRecord.Title)
-                ? String(accessRecord.Title).trim()
-                : (loginName || USER_CONTEXT.userName);
+            // Access_Control.Title is often the role label ("Admin", "Line Manager"), not the person name.
+            if (doaMode) {
+                USER_CONTEXT.userName = USER_CONTEXT.doaPersonName || loginName || USER_CONTEXT.userName;
+            } else {
+                USER_CONTEXT.userName = loginName || USER_CONTEXT.userName;
+            }
 
             localStorage.setItem('sm_user_email', USER_CONTEXT.userEmail);
             localStorage.setItem('sm_user_name', USER_CONTEXT.userName);
@@ -6329,6 +6332,58 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
                 });
                 var lbl = document.getElementById('intelligenceNavLabel');
                 if (lbl) lbl.style.display = 'block';
+            } else {
+                ['portalAnalyticsNavItem', 'transferRequestsNavItem', 'pendingRequestsNavItem'].forEach(function (id) {
+                    var el = document.getElementById(id);
+                    if (el) el.style.display = 'none';
+                });
+            }
+        }
+
+        function smLooksLikeRoleTitle(title) {
+            var t = String(title || '').trim().toLowerCase();
+            if (!t) return true;
+            return /^(admin|line manager|service manager|account manager|account director|read only|tsm manager|tsm_se_viewer|auditor|psd_admin|psd_agent|rc_admin|rc_agent|account_search_viewer|account search viewer)$/.test(t);
+        }
+
+        function smResolveSiteUserTitle(email, done) {
+            var em = String(email || '').trim();
+            if (!em) { done(''); return; }
+            var url = "http://sharedspaces:8086/sites/SM/_api/web/siteusers/getbyemail('" + em.replace(/'/g, "''") + "')?$select=Title,Email";
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', url, true);
+            xhr.setRequestHeader('Accept', 'application/json;odata=verbose');
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState !== 4) return;
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    try {
+                        var title = JSON.parse(xhr.responseText).d.Title || '';
+                        done(String(title).trim());
+                        return;
+                    } catch (e) {}
+                }
+                done('');
+            };
+            xhr.send();
+        }
+
+        /** After accounts load, bind DOA name to the same LM/SM Title the dashboard filters on. */
+        function smAlignDoaIdentityFromAccounts() {
+            if (!USER_CONTEXT.isDOA || !USER_CONTEXT.doaForEmail) return;
+            var want = String(USER_CONTEXT.doaForEmail).trim().toLowerCase();
+            var data = window.ALL_DATA || [];
+            var hit = null;
+            if (USER_CONTEXT.role === 'Line Manager') {
+                hit = data.find(function (a) { return String(a.lmEmail || '').toLowerCase() === want; });
+                if (hit && hit.lm) USER_CONTEXT.userName = hit.lm;
+            } else if (USER_CONTEXT.role === 'Service Manager') {
+                hit = data.find(function (a) { return String(a.smEmail || '').toLowerCase() === want; });
+                if (hit && hit.sm) USER_CONTEXT.userName = hit.sm;
+            }
+            if (USER_CONTEXT.userName) {
+                USER_CONTEXT.doaForName = USER_CONTEXT.userName;
+                localStorage.setItem('sm_user_name', USER_CONTEXT.userName);
+                localStorage.setItem('sm_doa_for', USER_CONTEXT.doaForName);
             }
         }
 
@@ -6339,10 +6394,14 @@ USER_CONTEXT.isAccountSearchViewer = (DEV_USER_PROFILE.role === 'Account_Search_
             function finishAccessLoad(allResults) {
                 var resolved = smResolveAccessControl(allResults, userEmail);
                 if (resolved.record && resolved.doaMode) {
-                    smApplyAccessControlRecord(resolved.record, userEmail, userName, true);
-                    console.log('[✓] DOA access (active):', userEmail, '→ acting as', USER_CONTEXT.userName,
-                        '| Role:', USER_CONTEXT.role, '| Delegator email:', resolved.record.UserEmailID);
-                    callback(true);
+                    smResolveSiteUserTitle(resolved.record.UserEmailID, function (spTitle) {
+                        USER_CONTEXT.doaPersonName = spTitle ||
+                            (!smLooksLikeRoleTitle(resolved.record.Title) ? String(resolved.record.Title).trim() : '');
+                        smApplyAccessControlRecord(resolved.record, userEmail, userName, true);
+                        console.log('[✓] DOA access (active):', userEmail, '→ acting as', USER_CONTEXT.userName,
+                            '| Role:', USER_CONTEXT.role, '| Delegator email:', resolved.record.UserEmailID);
+                        callback(true);
+                    });
                     return;
                 }
                 if (resolved.record) {
@@ -6834,6 +6893,7 @@ else if (USER_CONTEXT.role === 'Account Manager' || USER_CONTEXT.role === 'Accou
                 await fetchRevenueEnabled();
           ALL_DATA = await fetchData();
 window.ALL_DATA = ALL_DATA;
+if (typeof smAlignDoaIdentityFromAccounts === 'function') smAlignDoaIdentityFromAccounts();
 recalculateRevFlags();
 
                 // Filter data by role on initial load
@@ -12942,7 +13002,7 @@ else if (sectionId === 'portalAnalyticsView') {
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/pending.js"></script>
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/am-ad.js?v=amad3"></script>
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/transfer.js?v=tsmse15"></script>
-    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs6"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs7"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/analytics.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/events-tt-activity.js?v=eta2"></script>
