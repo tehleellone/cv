@@ -1909,9 +1909,9 @@
                     return typeof smFormatAssignmentDate === 'function' ? smFormatAssignmentDate(p.value) : (p.value || '');
                 }
             },
-            { field:'assignmentDays', headerName:'Days Since Assignment', filter:'agNumberColumnFilter', width:160, type:'numericColumn',
+            { field:'assignmentDays', headerName:'Days Since Assignment', filter:'agNumberColumnFilter', width:180,
                 valueFormatter: function(p) {
-                    return p.value === null || p.value === undefined || p.value === '' ? '' : String(p.value);
+                    return typeof smFormatAssignmentAge === 'function' ? smFormatAssignmentAge(p.data && p.data.assignmentDate) : (p.value == null ? '' : String(p.value));
                 }
             },
         ];
@@ -1940,7 +1940,7 @@
             cellRenderer: function(params) {
                 var a = params.data;
                 var uc = window.USER_CONTEXT || {};
-                var canTransfer = !uc.isReadOnly && !uc.isTSMManager && (uc.isAdmin || (a.lm === uc.userName) || (a.sm === uc.userName));
+                var canTransfer = !uc.isReadOnly && (uc.isAdmin || uc.isTSMManager || (a.lm === uc.userName) || (a.sm === uc.userName));
                 var transferOpen = a.requestType === 'Transfer' &&
                     (a.requestStatus === 'Transfer_Pending' || a.requestStatus === 'AM_Approved' || a.requestStatus === 'Not Onboarded');
                 var esc = function(v) { return String(v || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"); };
@@ -2032,7 +2032,7 @@
         }
         if (!rows.length) rows = (window.TSM_SE_DATA || []).slice();
         var monthHeaders = MONTH_MAP.filter(function (m) { return /26$/.test(m.display); });
-        var headers = ['Account Code','Parent Code','Customer Name','Team','Segment','Line Manager','Service Manager','Account Manager','Account Director']
+        var headers = ['Account Code','Parent Code','Customer Name','Team','Segment','Line Manager','Service Manager','Account Manager','Account Director','Assignment Date','Days Since Assignment']
             .concat(monthHeaders.map(function (m) { return m.display; }));
         var html = '<html><head><meta charset="utf-8"></head><body><table border="1" cellspacing="0" cellpadding="4">';
         html += '<tr><td colspan="' + headers.length + '" style="background:#a855f7;color:#fff;font-weight:bold;text-align:center;">TSM_SE Accounts Export</td></tr>';
@@ -2041,7 +2041,9 @@
             var vals = [
                 tsmSeExcelText(r.code),
                 tsmSeExcelText(r.parent),
-                r.customer || '', r.team || '', r.segment || '', r.lm || '', r.sm || '', r.am || '', r.ad || ''
+                r.customer || '', r.team || '', r.segment || '', r.lm || '', r.sm || '', r.am || '', r.ad || '',
+                typeof smFormatAssignmentDate === 'function' ? smFormatAssignmentDate(r.assignmentDate) : (r.assignmentDate || ''),
+                typeof smFormatAssignmentAge === 'function' ? smFormatAssignmentAge(r.assignmentDate) : ''
             ].concat(monthHeaders.map(function (m) { return r[m.display.toLowerCase()] || 0; }));
             html += '<tr>' + vals.map(function (v, idx) {
                 var style = idx < 2 ? 'mso-number-format:\\@;' : '';
