@@ -98,6 +98,10 @@
         lm      : ['linemanager','line manager','line_manager','lm'],
         team    : ['team'],
         segment : ['segment'],
+        channel : ['enterprisechannel','enterprise channel'],
+        zone    : ['enterprisechannelzone','enterprise channel zone'],
+        launch  : ['launchcategory','launch category'],
+        payment : ['enterprisepaymentresptypegroup','enterprise payment resp type(group)','enterprise payment resp type group','enterprise payment resp type'],
     };
     // ── FIX 1b: Only map 2026 months in COL_MAP ──
     ['26'].forEach(function(yr) {
@@ -111,7 +115,7 @@
     });
 
     function normaliseHeader(h) {
-        return (h||'').toString().trim().toLowerCase().replace(/[_\-\s]+/g,'').replace(/x002d/g,'');
+        return (h||'').toString().trim().toLowerCase().replace(/[_\-\s()]+/g,'').replace(/x002d/g,'');
     }
 
     function tsmSeCanonicalCode(code) {
@@ -139,8 +143,18 @@
                 }
                 if (matched) break;
             }
-            if (!matched) map[i] = '__extra__' + raw;
+            if (!matched) map[i] = raw ? ('__extra__' + raw) : '__skip__';
         });
+        var codeIdx = -1;
+        var hasCustomer = false;
+        Object.keys(map).forEach(function (k) {
+            if (map[k] === 'code') codeIdx = parseInt(k, 10);
+            if (map[k] === 'customer') hasCustomer = true;
+        });
+        if (!hasCustomer && codeIdx >= 0) {
+            var next = codeIdx + 1;
+            if (map[next] === '__skip__' || map[next] == null) map[next] = 'customer';
+        }
         return map;
     }
 
@@ -250,16 +264,18 @@
         }
 
         var agg = {};
+        var sourceRows = 0;
         for (var r = headerRowIdx + 1; r < raw.length; r++) {
             var row = raw[r];
             if (!row || row.every(function (c) { return c === '' || c == null; })) continue;
             var obj = {};
             headers.forEach(function (_, i) {
                 var field = headerMap[i];
-                if (field && !String(field).startsWith('__extra__')) obj[field] = row[i] !== undefined ? row[i] : '';
+                if (field && !String(field).startsWith('__')) obj[field] = row[i] !== undefined ? row[i] : '';
             });
             var code = tsmSeCanonicalCode(obj.code);
             if (!code) continue;
+            sourceRows++;
             var monthKey = yearMonthToRowKey(obj.yearMonth);
             var revRaw = obj.revenue;
             var revenue = revRaw === '' || revRaw == null ? null : (typeof revRaw === 'number' ? revRaw : (parseFloat(String(revRaw).replace(/,/g, '')) || 0));
@@ -269,36 +285,114 @@
                     customer: String(obj.customer || '').trim(),
                     am: String(obj.am || '').trim(),
                     ad: String(obj.ad || '').trim(),
-                    months: {}
+                    channel: [],
+                    zone: [],
+                    launch: [],
+                    payment: [],
+                    yearMonths: [],
+                    months: {},
+                    sourceRows: 0
                 };
             }
             if (obj.customer) agg[code].customer = String(obj.customer).trim();
             if (obj.am) agg[code].am = String(obj.am).trim();
             if (obj.ad) agg[code].ad = String(obj.ad).trim();
-            if (monthKey && revenue != null) agg[code].months[monthKey] = revenue;
+            if (obj.channel) agg[code].channel.push(String(obj.channel).trim());
+            if (obj.zone) agg[code].zone.push(String(obj.zone).trim());
+            if (obj.launch) agg[code].launch.push(String(obj.launch).trim());
+            if (obj.payment) agg[code].payment.push(String(obj.payment).trim());
+            if (obj.yearMonth) agg[code].yearMonths.push(String(obj.yearMonth).trim());
+            agg[code].sourceRows++;
+            if (monthKey && revenue != null) {
+                agg[code].months[monthKey] = (agg[code].months[monthKey] || 0) + revenue;
+            }
         }
-        return { format: 'revenue', rows: Object.keys(agg).map(function (k) { return agg[k]; }) };
+        return {
+            format: 'revenue',
+            sourceRows: sourceRows,
+            rows: Object.keys(agg).map(function (k) {
+                var row = agg[k];
+                row.channel = tsmSeJoinUnique(row.channel);
+                row.zone = tsmSeJoinUnique(row.zone);
+                row.launch = tsmSeJoinUnique(row.launch);
+                row.payment = tsmSeJoinUnique(row.payment);
+                row.yearMonths = tsmSeJoinUnique(row.yearMonths);
+                return row;
+            })
+        };
+    }
+
+    function tsmSeJoinUnique(list) {
+        var seen = {};
+        var out = [];
+        (list || []).forEach(function (v) {
+            var s = String(v || '').trim();
+            if (!s || seen[s]) return;
+            seen[s] = true;
+            out.push(s);
+        });
+        return out.join(', ');
     }
 
     function tsmSeMonthDisplayFromKey(key) {
         if (!key || key.length < 5) return key;
-        return key.charAt(0).toUpperCase() + key.slice(1, 3) + key.slice(3);
+        return key.charAt(0).toUpperCase() + key.slice(1, 3) + '-' + key.slice(3);
+    }
+
+    function tsmSeFmtUploadMoney(v) {
+        var n = Number(v);
+        if (!isFinite(n)) return tsmSeEscHtml(v);
+        return n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    }
+
+    function tsmSeUploadDetailFromRow(row, existing) {
+        var internal = existing ? spItemToRow(existing) : {};
+        var months = row.months || {};
+        if (!row.months) {
+            months = {};
+            MONTH_MAP.forEach(function (m) {
+                var key = m.display.toLowerCase();
+                if (row[key] !== undefined) months[key] = row[key];
+            });
+        }
+        return {
+            code: row.code,
+            customer: row.customer || internal.customer || '',
+            am: row.am || internal.am || '',
+            ad: row.ad || internal.ad || '',
+            channel: row.channel || '',
+            zone: row.zone || '',
+            launch: row.launch || '',
+            payment: row.payment || '',
+            yearMonths: row.yearMonths || '',
+            months: months,
+            row: row
+        };
+    }
+
+    function tsmSeCollectMonthKeys(rows) {
+        var seen = {};
+        var keys = [];
+        (rows || []).forEach(function (row) {
+            Object.keys((row && row.months) || {}).forEach(function (mk) {
+                if (!seen[mk]) {
+                    seen[mk] = true;
+                    keys.push(mk);
+                }
+            });
+        });
+        keys.sort();
+        return keys;
     }
 
     function tsmSeBuildRevenueUploadPlan(excelRows, existingMap) {
-        var plan = { updates: [], unchanged: [], unknown: [], newCandidates: [] };
+        var plan = { updates: [], unchanged: [], unknown: [], newCandidates: [], monthKeys: [] };
         excelRows.forEach(function (row) {
             var code = tsmSeCanonicalCode(row.code);
             var existing = existingMap[code];
+            var detail = tsmSeUploadDetailFromRow(row, existing);
             if (!existing) {
-                plan.unknown.push({
-                    code: code,
-                    customer: row.customer || '',
-                    am: row.am || '',
-                    ad: row.ad || '',
-                    months: row.months || {},
-                    action: 'pending'
-                });
+                plan.unknown.push(Object.assign(detail, { action: 'pending' }));
                 return;
             }
             var internal = spItemToRow(existing);
@@ -310,15 +404,19 @@
                     changes.push({ field: mk, label: tsmSeMonthDisplayFromKey(mk) + ' revenue', from: oldVal, to: newVal });
                 }
             });
+            if (row.customer && String(row.customer).trim() && String(existing.CustomerName || '').trim() !== String(row.customer).trim()) {
+                changes.push({ field: 'customer', label: 'Customer Name', from: existing.CustomerName || '', to: row.customer });
+            }
             if (row.am && String(row.am).trim() && String(existing.AccountManager || '').trim() !== String(row.am).trim()) {
                 changes.push({ field: 'am', label: 'Account Manager', from: existing.AccountManager || '', to: row.am });
             }
             if (row.ad && String(row.ad).trim() && String(existing.AccountDirector || '').trim() !== String(row.ad).trim()) {
                 changes.push({ field: 'ad', label: 'Account Director', from: existing.AccountDirector || '', to: row.ad });
             }
-            if (!changes.length) plan.unchanged.push({ code: code });
-            else plan.updates.push({ code: code, id: existing.ID, row: row, changes: changes });
+            if (!changes.length) plan.unchanged.push(detail);
+            else plan.updates.push({ code: code, id: existing.ID, row: row, changes: changes, detail: detail });
         });
+        plan.monthKeys = tsmSeCollectMonthKeys(excelRows);
         return plan;
     }
 
@@ -333,13 +431,14 @@
     }
 
     function tsmSeBuildWideUploadPlan(rows, existingMap) {
-        var plan = { updates: [], unchanged: [], unknown: [], newCandidates: [] };
+        var plan = { updates: [], unchanged: [], unknown: [], newCandidates: [], monthKeys: [] };
         rows.forEach(function (row) {
             var code = tsmSeCanonicalCode(row.code);
             if (!code) return;
             var existing = existingMap[code];
+            var detail = tsmSeUploadDetailFromRow(row, existing);
             if (!existing) {
-                plan.unknown.push({ code: code, customer: row.customer || '', row: row, action: 'ignore' });
+                plan.unknown.push(Object.assign(detail, { row: row, action: 'ignore' }));
                 return;
             }
             var internal = spItemToRow(existing);
@@ -363,12 +462,13 @@
                 if (row[key] === undefined) return;
                 var oldVal = internal[key] != null ? internal[key] : 0;
                 if (tsmSeNumberChanged(oldVal, row[key])) {
-                    changes.push({ field: key, label: m.display + ' revenue', from: oldVal, to: row[key] });
+                    changes.push({ field: key, label: tsmSeMonthDisplayFromKey(key) + ' revenue', from: oldVal, to: row[key] });
                 }
             });
-            if (!changes.length) plan.unchanged.push({ code: code });
-            else plan.updates.push({ code: code, id: existing.ID, row: row, changes: changes });
+            if (!changes.length) plan.unchanged.push(detail);
+            else plan.updates.push({ code: code, id: existing.ID, row: row, changes: changes, detail: detail });
         });
+        plan.monthKeys = tsmSeCollectMonthKeys(plan.updates.map(function (u) { return u.detail; }).concat(plan.unchanged).concat(plan.unknown));
         return plan;
     }
 
@@ -865,63 +965,98 @@
         });
     };
 
+    function tsmSeMonthCells(months, keys) {
+        return (keys || []).map(function (mk) {
+            var val = months && months[mk] != null ? months[mk] : 0;
+            return '<td style="text-align:right;white-space:nowrap;">' + tsmSeFmtUploadMoney(val) + '</td>';
+        }).join('');
+    }
+
+    function tsmSeDetailTable(rows, monthKeys, opts) {
+        opts = opts || {};
+        var html = '<div style="overflow:auto;max-height:46vh;border:1px solid var(--border);border-radius:10px;">' +
+            '<table style="width:100%;border-collapse:collapse;font-size:.74rem;">' +
+            '<thead><tr style="background:var(--bg-secondary);position:sticky;top:0;">' +
+            (opts.actions ? '<th style="text-align:left;padding:8px;white-space:nowrap;">Action</th>' : '') +
+            '<th style="text-align:left;padding:8px;white-space:nowrap;">Account Code</th>' +
+            '<th style="text-align:left;padding:8px;">Customer Name</th>' +
+            '<th style="text-align:left;padding:8px;">Account Manager</th>' +
+            '<th style="text-align:left;padding:8px;">Account Director</th>' +
+            '<th style="text-align:left;padding:8px;">Channel</th>' +
+            '<th style="text-align:left;padding:8px;">Zone</th>' +
+            '<th style="text-align:left;padding:8px;">Launch Category</th>' +
+            '<th style="text-align:left;padding:8px;">Payment Type</th>' +
+            '<th style="text-align:left;padding:8px;">Year Month</th>' +
+            (monthKeys || []).map(function (mk) {
+                return '<th style="text-align:right;padding:8px;">' + tsmSeEscHtml(tsmSeMonthDisplayFromKey(mk)) + '</th>';
+            }).join('') +
+            (opts.changes ? '<th style="text-align:left;padding:8px;">Changes</th>' : '') +
+            '</tr></thead><tbody>';
+        rows.forEach(function (row, idx) {
+            html += '<tr style="border-top:1px solid var(--border);">' +
+                (opts.actions ? '<td style="padding:8px;white-space:nowrap;min-width:132px;"><label style="margin-right:10px;"><input type="radio" name="tsmUnk_' + idx + '" value="ignore" checked> Ignore</label><label><input type="radio" name="tsmUnk_' + idx + '" value="add"> Add new</label></td>' : '') +
+                '<td style="padding:8px;font-weight:700;color:var(--acc);white-space:nowrap;min-width:88px;">' + tsmSeEscHtml(row.code) + '</td>' +
+                '<td style="padding:8px;">' + tsmSeEscHtml(row.customer || '—') + '</td>' +
+                '<td style="padding:8px;">' + tsmSeEscHtml(row.am || '—') + '</td>' +
+                '<td style="padding:8px;">' + tsmSeEscHtml(row.ad || '—') + '</td>' +
+                '<td style="padding:8px;">' + tsmSeEscHtml(row.channel || '—') + '</td>' +
+                '<td style="padding:8px;">' + tsmSeEscHtml(row.zone || '—') + '</td>' +
+                '<td style="padding:8px;">' + tsmSeEscHtml(row.launch || '—') + '</td>' +
+                '<td style="padding:8px;">' + tsmSeEscHtml(row.payment || '—') + '</td>' +
+                '<td style="padding:8px;white-space:nowrap;">' + tsmSeEscHtml(row.yearMonths || '—') + '</td>' +
+                tsmSeMonthCells(row.months, monthKeys) +
+                (opts.changes ? '<td style="padding:8px;">' + (row.changeHtml || '') + '</td>' : '') +
+                '</tr>';
+        });
+        html += '</tbody></table></div>';
+        return html;
+    }
+
     function tsmSeShowUploadPreview(plan, onConfirm) {
         var box = document.getElementById('tsmSeUploadPreview');
         if (!box) {
             box = document.createElement('div');
             box.id = 'tsmSeUploadPreview';
-            box.style.cssText = 'margin-bottom:1rem;max-height:58vh;overflow:auto;font-size:.78rem;border:1px solid var(--border);border-radius:10px;padding:.9rem;background:var(--bg-secondary);';
+            box.style.cssText = 'margin-bottom:1rem;max-height:62vh;overflow:auto;font-size:.78rem;border:1px solid var(--border);border-radius:10px;padding:.9rem;background:var(--bg-secondary);';
             var msg = document.getElementById('tsmSeUploadMsg');
             if (msg && msg.parentNode) msg.parentNode.insertBefore(box, msg);
         }
-        var changeLimit = 120;
-        var missingLimit = 300;
+        var monthKeys = plan.monthKeys || [];
         var html = '<div style="font-weight:800;color:var(--t1);margin-bottom:.5rem;">Upload review</div>';
         html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:.65rem;">' +
             '<button type="button" id="tsmSeUploadTabBtn_summary" class="export-btn" onclick="tsmSeUploadPreviewTab(\'summary\')" style="padding:6px 10px;font-size:11px;">Summary</button>' +
-            '<button type="button" id="tsmSeUploadTabBtn_changes" class="reset-btn" onclick="tsmSeUploadPreviewTab(\'changes\')" style="padding:6px 10px;font-size:11px;">Changes</button>' +
-            '<button type="button" id="tsmSeUploadTabBtn_unchanged" class="reset-btn" onclick="tsmSeUploadPreviewTab(\'unchanged\')" style="padding:6px 10px;font-size:11px;">Unchanged</button>' +
-            '<button type="button" id="tsmSeUploadTabBtn_missing" class="reset-btn" onclick="tsmSeUploadPreviewTab(\'missing\')" style="padding:6px 10px;font-size:11px;">Not in TSM_SE</button>' +
+            '<button type="button" id="tsmSeUploadTabBtn_changes" class="reset-btn" onclick="tsmSeUploadPreviewTab(\'changes\')" style="padding:6px 10px;font-size:11px;">Changes (' + plan.updates.length + ')</button>' +
+            '<button type="button" id="tsmSeUploadTabBtn_unchanged" class="reset-btn" onclick="tsmSeUploadPreviewTab(\'unchanged\')" style="padding:6px 10px;font-size:11px;">Unchanged (' + plan.unchanged.length + ')</button>' +
+            '<button type="button" id="tsmSeUploadTabBtn_missing" class="reset-btn" onclick="tsmSeUploadPreviewTab(\'missing\')" style="padding:6px 10px;font-size:11px;">Newly added (' + plan.unknown.length + ')</button>' +
             '</div>';
         html += '<div id="tsmSeUploadTab_summary">' +
             '<div><strong>' + plan.updates.length.toLocaleString() + '</strong> existing accounts will change</div>' +
             '<div><strong>' + plan.unchanged.length.toLocaleString() + '</strong> existing accounts unchanged</div>' +
             '<div><strong>' + plan.unknown.length.toLocaleString() + '</strong> accounts are not in TSM_SE and are ignored by default</div>' +
-            '<div style="margin-top:.5rem;color:var(--t3);">Finalize updates existing TSM_SE rows only. Missing accounts are added only if selected as Add.</div>' +
+            '<div style="margin-top:.5rem;color:var(--t3);">Finalize updates existing TSM_SE rows. New accounts are added only if selected as Add new.</div>' +
             '</div>';
         html += '<div id="tsmSeUploadTab_changes" style="display:none;">';
         if (plan.updates.length) {
-            html += '<div style="font-weight:700;color:var(--acc);">Affected accounts</div><ul style="margin:.35rem 0 0 1rem;padding:0;">';
-            plan.updates.slice(0, changeLimit).forEach(function (u) {
-                html += '<li style="margin-bottom:.35rem;"><strong>' + u.code + '</strong>: ' +
-                    u.changes.slice(0, 6).map(function (c) { return c.label + ' ' + c.from + ' → ' + c.to; }).join('; ') +
-                    (u.changes.length > 6 ? ' +' + (u.changes.length - 6) + ' more' : '') + '</li>';
-            });
-            if (plan.updates.length > changeLimit) html += '<li>…and ' + (plan.updates.length - changeLimit).toLocaleString() + ' more</li>';
-            html += '</ul>';
+            html += tsmSeDetailTable(plan.updates.map(function (u) {
+                var detail = Object.assign({}, u.detail || { code: u.code, months: {} });
+                detail.changeHtml = (u.changes || []).map(function (ch) {
+                    var from = typeof ch.from === 'number' ? tsmSeFmtUploadMoney(ch.from) : tsmSeEscHtml(ch.from);
+                    var to = typeof ch.to === 'number' ? tsmSeFmtUploadMoney(ch.to) : tsmSeEscHtml(ch.to);
+                    return tsmSeEscHtml(ch.label) + ': <span style="color:#ef4444;">' + from + '</span> → <span style="color:#10b981;">' + to + '</span>';
+                }).join('<br>');
+                return detail;
+            }), monthKeys, { changes: true });
         } else html += '<div style="color:var(--t3);">No changes found for existing TSM_SE accounts.</div>';
         html += '</div>';
         html += '<div id="tsmSeUploadTab_unchanged" style="display:none;">';
-        if (plan.unchanged.length) {
-            html += '<div style="font-weight:700;color:#10b981;">Already aligned</div><div style="margin:.25rem 0 .5rem;color:var(--t3);">Showing first ' + Math.min(300, plan.unchanged.length).toLocaleString() + ' of ' + plan.unchanged.length.toLocaleString() + ' unchanged accounts.</div>';
-            html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;">' +
-                plan.unchanged.slice(0, 300).map(function (u) {
-                    return '<div style="padding:6px 8px;border-radius:8px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.18);font-weight:700;">' + tsmSeEscHtml(u.code) + '</div>';
-                }).join('') + '</div>';
-        } else html += '<div style="color:var(--t3);">No unchanged accounts.</div>';
+        if (plan.unchanged.length) html += tsmSeDetailTable(plan.unchanged, monthKeys);
+        else html += '<div style="color:var(--t3);">No unchanged accounts.</div>';
         html += '</div>';
         html += '<div id="tsmSeUploadTab_missing" style="display:none;">';
         if (plan.unknown.length) {
-            html += '<div style="font-weight:700;color:#f97316;">Not in TSM_SE list — default Ignore</div>';
-            html += '<div style="margin:.25rem 0 .5rem;color:var(--t3);">Showing first ' + Math.min(missingLimit, plan.unknown.length).toLocaleString() +
-                ' of ' + plan.unknown.length.toLocaleString() + '. Hidden missing accounts remain ignored.</div>';
-            plan.unknown.slice(0, missingLimit).forEach(function (u, idx) {
-                html += '<div style="margin-top:.4rem;padding:.45rem;border:1px dashed var(--border);border-radius:8px;">' +
-                    '<div><strong>' + u.code + '</strong> — ' + (u.customer || 'No name') + '</div>' +
-                    '<label style="margin-right:12px;"><input type="radio" name="tsmUnk_' + idx + '" value="ignore" checked> Ignore</label>' +
-                    '<label><input type="radio" name="tsmUnk_' + idx + '" value="add"> Add as new entry</label></div>';
-            });
-        } else html += '<div style="color:var(--t3);">No missing accounts in uploaded file.</div>';
+            html += '<div style="font-weight:700;color:#f97316;margin-bottom:.45rem;">Not in TSM_SE list — default Ignore</div>';
+            html += tsmSeDetailTable(plan.unknown, monthKeys, { actions: true });
+        } else html += '<div style="color:var(--t3);">No new accounts in the uploaded file.</div>';
         html += '</div>';
         box.innerHTML = html;
         window._tsmSeUploadPlan = plan;
@@ -1068,7 +1203,7 @@
                     fetchUrl = data.d.__next || null;
                 }
                 var plan = tsmSeBuildRevenueUploadPlan(parsed.rows, existingMap);
-                tsmSeUpdateProgress('Preview ready', 12, parsed.rows.length + ' accounts in file');
+                tsmSeUpdateProgress('Preview ready', 12, (parsed.sourceRows || parsed.rows.length) + ' rows · ' + parsed.rows.length + ' accounts');
                 tsmSeShowUploadPreview(plan);
                 if (btn) btn.disabled = !tsmSeUserCanFinalizeUpload();
                 return;
