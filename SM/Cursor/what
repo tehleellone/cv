@@ -8865,11 +8865,24 @@ if (role === 'Line Manager') {
                     var nameKey = name.toLowerCase();
                     if ((emailKey && mapped.emails[emailKey]) || (!emailKey && nameKey && mapped.names[nameKey])) return;
                     var key = emailKey || nameKey;
-                    if (!byKey[key]) byKey[key] = { name: name, email: email, accounts: 0 };
+                    if (!byKey[key]) byKey[key] = { name: name, email: email, accounts: 0, accountRows: [], seenCodes: {} };
+                    var code = String(row.code || '').trim();
+                    if (code && byKey[key].seenCodes[code]) return;
+                    if (code) byKey[key].seenCodes[code] = true;
                     byKey[key].accounts += 1;
+                    byKey[key].accountRows.push({
+                        code: code,
+                        customer: row.customer || '',
+                        type: row.type || '',
+                        team: row.team || ''
+                    });
                 });
             });
-            return Object.keys(byKey).map(function (key) { return byKey[key]; }).sort(function (a, b) {
+            return Object.keys(byKey).map(function (key) {
+                var item = byKey[key];
+                delete item.seenCodes;
+                return item;
+            }).sort(function (a, b) {
                 return String(a.email || a.name).localeCompare(String(b.email || b.name));
             });
         }
@@ -8905,7 +8918,7 @@ if (role === 'Line Manager') {
                     return '<tr><td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + (i + 1) + '</td>' +
                         '<td style="padding:7px 8px;border-bottom:1px solid var(--border);font-weight:700;">' + String(r.name || '—').replace(/</g, '&lt;') + '</td>' +
                         '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.email || '—').replace(/</g, '&lt;') + '</td>' +
-                        (extraCell ? extraCell(r) : '') + '</tr>';
+                        (extraCell ? extraCell(r, i) : '') + '</tr>';
                 }).join('')
                 : '<tr><td colspan="' + (extraHeader ? 4 : 3) + '" style="padding:14px;color:var(--t3);">' + emptyText + '</td></tr>';
             return '<table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr>' +
@@ -8917,6 +8930,7 @@ if (role === 'Line Manager') {
         window.smShowUnmappedServiceManagers = function () {
             if (!smIsAdminUser()) return;
             var missingMapping = smUnmappedServiceManagers();
+            window._smUnmappedGapRows = missingMapping;
             var missingList = smActiveMappedMissingFromServiceList();
             var existing = document.getElementById('smUnmappedSmModal');
             if (existing) existing.remove();
@@ -8930,8 +8944,8 @@ if (role === 'Line Manager') {
                 '<button type="button" onclick="document.getElementById(\'smUnmappedSmModal\').remove()" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Close</button></div>' +
                 '<div style="overflow:auto;padding:8px 0 12px;">' +
                 '<div style="padding:8px 16px 4px;font-weight:800;color:var(--t1);">Not in Account Mapping</div>' +
-                smGapTableHtml(missingMapping, 'Every service manager email on the Service Management list is in Account Mapping.', 'Accounts', function (r) {
-                    return '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + r.accounts + '</td>';
+                smGapTableHtml(missingMapping, 'Every service manager email on the Service Management list is in Account Mapping.', 'Accounts', function (r, idx) {
+                    return '<td style="padding:7px 8px;border-bottom:1px solid var(--border);"><button type="button" onclick="smShowUnmappedSmAccounts(' + idx + ')" style="border:0;background:none;color:var(--acc);font-weight:800;cursor:pointer;padding:0;">' + r.accounts + '</button></td>';
                 }) +
                 '<div style="padding:14px 16px 4px;font-weight:800;color:var(--t1);">Active in Account Mapping, not on Service Management list</div>' +
                 smGapTableHtml(missingList, 'Every active Account Mapping email is on the Service Management list.', 'Team', function (r) {
@@ -8941,6 +8955,63 @@ if (role === 'Line Manager') {
             modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
             if (typeof window.smMountPopup === 'function') window.smMountPopup(modal);
             else document.body.appendChild(modal);
+        };
+
+        window.smShowUnmappedSmAccounts = function (idx) {
+            if (!smIsAdminUser()) return;
+            var person = (window._smUnmappedGapRows || [])[idx];
+            if (!person) return;
+            var rows = person.accountRows || [];
+            var existing = document.getElementById('smUnmappedSmAccountsModal');
+            if (existing) existing.remove();
+            var modal = document.createElement('div');
+            modal.id = 'smUnmappedSmAccountsModal';
+            modal.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+            var body = rows.length
+                ? rows.map(function (r, i) {
+                    var code = String(r.code || '').replace(/</g, '&lt;');
+                    var safeCode = String(r.code || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return '<tr><td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + (i + 1) + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);"><button type="button" onclick="smGoToGapAccount(\'' + safeCode + '\')" style="border:0;background:none;color:var(--acc);font-weight:800;cursor:pointer;padding:0;">' + (code || '—') + '</button></td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.customer || '—').replace(/</g, '&lt;') + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.type || '—').replace(/</g, '&lt;') + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.team || '—').replace(/</g, '&lt;') + '</td></tr>';
+                }).join('')
+                : '<tr><td colspan="5" style="padding:14px;color:var(--t3);">No accounts found for this service manager.</td></tr>';
+            modal.innerHTML = '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;width:100%;max-width:720px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--ch);">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border);">' +
+                '<div><div style="font-weight:800;color:var(--t1);">Accounts for ' + String(person.name || person.email || 'service manager').replace(/</g, '&lt;') + '</div>' +
+                '<div style="font-size:12px;color:var(--t3);margin-top:3px;">' + String(person.email || 'No email') + ' · click an account to open it</div></div>' +
+                '<div style="display:flex;gap:8px;">' +
+                '<button type="button" onclick="document.getElementById(\'smUnmappedSmAccountsModal\').remove()" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Back</button>' +
+                '<button type="button" onclick="document.getElementById(\'smUnmappedSmAccountsModal\').remove();var p=document.getElementById(\'smUnmappedSmModal\');if(p)p.remove();" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Close</button>' +
+                '</div></div>' +
+                '<div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr>' +
+                '<th style="text-align:left;padding:8px;color:var(--t3);">#</th><th style="text-align:left;padding:8px;color:var(--t3);">Account</th><th style="text-align:left;padding:8px;color:var(--t3);">Customer</th><th style="text-align:left;padding:8px;color:var(--t3);">Type</th><th style="text-align:left;padding:8px;color:var(--t3);">Team</th>' +
+                '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+            modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+            if (typeof window.smMountPopup === 'function') window.smMountPopup(modal);
+            else document.body.appendChild(modal);
+        };
+
+        window.smGoToGapAccount = function (code) {
+            code = String(code || '').trim();
+            if (!code) return;
+            var accountsModal = document.getElementById('smUnmappedSmAccountsModal');
+            if (accountsModal) accountsModal.remove();
+            var gapModal = document.getElementById('smUnmappedSmModal');
+            if (gapModal) gapModal.remove();
+            if (typeof showAccountSearch === 'function') {
+                showAccountSearch();
+                var input = document.getElementById('searchAccountCode');
+                if (input) input.value = code;
+                if (typeof searchAccount === 'function') searchAccount();
+                return;
+            }
+            if (typeof switchDashboardSection === 'function') switchDashboardSection('dashboard-view');
+            var searchEl = document.getElementById('agGridSearch');
+            if (searchEl) searchEl.value = code;
+            if (typeof searchAGGrid === 'function') searchAGGrid(code);
         };
 
         function updateStats() {
@@ -10453,12 +10524,12 @@ if (window.TSM_SE_ACTIVE) {
     const a = params.data;
 
     // Read Only — no actions at all
-if (USER_CONTEXT.isReadOnly || USER_CONTEXT.isTSMManager) return '<div></div>';
+if (USER_CONTEXT.isReadOnly) return '<div></div>';
     // Children only get Edit button
     if (a._isChild) {
                             let childHtml = '<div style="display:flex;flex-direction:column;gap:3px;padding:4px 2px;">';
                             let canEdit = false;
-                            if (USER_CONTEXT.isAdmin) canEdit = true;
+                            if (USER_CONTEXT.isAdmin || USER_CONTEXT.isTSMManager) canEdit = true;
                             else if (USER_CONTEXT.role === 'Line Manager') canEdit = (a.lm === USER_CONTEXT.userName);
                             else if (USER_CONTEXT.role === 'Service Manager') canEdit = (a.sm === USER_CONTEXT.userName);
 
@@ -10472,11 +10543,11 @@ if (USER_CONTEXT.isReadOnly || USER_CONTEXT.isTSMManager) return '<div></div>';
                         }
 
                         let canEdit = false;
-                        if (USER_CONTEXT.isAdmin) canEdit = true;
+                        if (USER_CONTEXT.isAdmin || USER_CONTEXT.isTSMManager) canEdit = true;
                         else if (USER_CONTEXT.role === 'Line Manager') canEdit = (a.lm === USER_CONTEXT.userName);
                         else if (USER_CONTEXT.role === 'Service Manager') canEdit = (a.sm === USER_CONTEXT.userName);
 
-                        const canTransfer = USER_CONTEXT.isAdmin || (a.lm === USER_CONTEXT.userName) || (a.sm === USER_CONTEXT.userName);
+                        const canTransfer = USER_CONTEXT.isAdmin || USER_CONTEXT.isTSMManager || (a.lm === USER_CONTEXT.userName) || (a.sm === USER_CONTEXT.userName);
 
                         const hasTransfer = (a.isRevDrop || a.isRevUpgrade) && canTransfer && a._isParent;
 
@@ -14663,12 +14734,12 @@ else if (sectionId === 'portalAnalyticsView') {
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/pending.js?v=asg1"></script>
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/am-ad.js?v=amad3"></script>
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/transfer.js?v=tsmse16"></script>
-    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs7"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs8"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/analytics.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/events-tt-activity.js?v=eta2"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/projectManagement.js"></script>
-    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/newsletter.js?v=nl-bday1"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/newsletter.js?v=nl-bday2"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/contactus.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/suggestions.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/processdocs.js"></script>
@@ -14677,7 +14748,7 @@ else if (sectionId === 'portalAnalyticsView') {
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/repeated-calls.js?v=1.9.24"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/rnps.js"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/semailbox.js"></script>
-  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse11"></script>
+  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse12"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup4"></script>
     <script>
     </script>
