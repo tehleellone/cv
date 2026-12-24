@@ -8808,6 +8808,18 @@ if (role === 'Line Manager') {
             return !!(USER_CONTEXT && (USER_CONTEXT.isAdmin || USER_CONTEXT.role === 'Admin'));
         }
 
+        function smVisibleStaffingTeamKeys() {
+            if (smIsAdminUser()) return ['TSM_SE', 'TSM_ME', 'DSM', 'PSD'];
+            if (smIsTsmRelatedRole()) return ['TSM_SE', 'TSM_ME'];
+            return [];
+        }
+
+        function smActiveServiceManagerTotal() {
+            var teams = smVisibleStaffingTeamKeys();
+            if (!teams.length) return new Set((filtered || []).map(function (a) { return a.sm; }).filter(Boolean)).size;
+            return teams.reduce(function (sum, team) { return sum + smCountMappedServiceManagers(team); }, 0);
+        }
+
         function smMappedServiceManagerLookup() {
             var names = {};
             var emails = {};
@@ -8820,51 +8832,112 @@ if (role === 'Line Manager') {
             return { names: names, emails: emails };
         }
 
+        function smServiceManagementPeople() {
+            var emails = {};
+            var names = {};
+            var rows = (window.ALL_DATA || ALL_DATA || []).concat(window.TSM_SE_DATA || []);
+            rows.forEach(function (row) {
+                [
+                    [row.sm, row.smEmail],
+                    [row.secondarySm, row.secondarySmEmail]
+                ].forEach(function (pair) {
+                    var name = String(pair[0] || '').trim();
+                    var email = String(pair[1] || '').trim().toLowerCase();
+                    if (name) names[name.toLowerCase()] = true;
+                    if (email) emails[email] = true;
+                });
+            });
+            return { names: names, emails: emails };
+        }
+
         function smUnmappedServiceManagers() {
             var mapped = smMappedServiceManagerLookup();
-            var byName = {};
-            (filtered || []).forEach(function (row) {
-                var name = String(row.sm || '').trim();
-                if (!name) return;
-                var email = String(row.smEmail || '').trim().toLowerCase();
-                if (mapped.names[name.toLowerCase()] || (email && mapped.emails[email])) return;
-                if (!byName[name]) byName[name] = { name: name, email: row.smEmail || '', accounts: 0 };
-                byName[name].accounts += 1;
+            var byKey = {};
+            (window.ALL_DATA || ALL_DATA || []).concat(window.TSM_SE_DATA || []).forEach(function (row) {
+                [
+                    [row.sm, row.smEmail],
+                    [row.secondarySm, row.secondarySmEmail]
+                ].forEach(function (pair) {
+                    var name = String(pair[0] || '').trim();
+                    var email = String(pair[1] || '').trim();
+                    if (!name && !email) return;
+                    var emailKey = email.toLowerCase();
+                    var nameKey = name.toLowerCase();
+                    if ((emailKey && mapped.emails[emailKey]) || (!emailKey && nameKey && mapped.names[nameKey])) return;
+                    var key = emailKey || nameKey;
+                    if (!byKey[key]) byKey[key] = { name: name, email: email, accounts: 0 };
+                    byKey[key].accounts += 1;
+                });
             });
-            return Object.keys(byName).map(function (key) { return byName[key]; }).sort(function (a, b) {
-                return a.name.localeCompare(b.name);
+            return Object.keys(byKey).map(function (key) { return byKey[key]; }).sort(function (a, b) {
+                return String(a.email || a.name).localeCompare(String(b.email || b.name));
             });
+        }
+
+        function smActiveMappedMissingFromServiceList() {
+            var onList = smServiceManagementPeople();
+            var seen = {};
+            var rows = [];
+            (window.SM_MAPPING_DATA || SM_MAPPING_DATA || []).forEach(function (row) {
+                if (!smMappingRowIsActive(row)) return;
+                var name = String(row.name || '').trim();
+                var email = String(row.email || '').trim();
+                var emailKey = email.toLowerCase();
+                var nameKey = name.toLowerCase();
+                if ((emailKey && onList.emails[emailKey]) || (!emailKey && nameKey && onList.names[nameKey])) return;
+                var key = emailKey || nameKey;
+                if (!key || seen[key]) return;
+                seen[key] = true;
+                rows.push({ name: name, email: email, team: smNormalizeMappingTeam(row.team) || row.team || '' });
+            });
+            rows.sort(function (a, b) { return String(a.email || a.name).localeCompare(String(b.email || b.name)); });
+            return rows;
         }
 
         function smServiceManagerCountInfoHtml() {
             if (!smIsAdminUser()) return '';
-            return '<span class="sm-staff-info" role="button" tabindex="0" title="Service managers not in Account Mapping" onclick="smShowUnmappedServiceManagers();return false;">i</span>';
+            return '<span class="sm-staff-info" role="button" tabindex="0" title="Account Mapping gaps" onclick="smShowUnmappedServiceManagers();return false;">i</span>';
+        }
+
+        function smGapTableHtml(rows, emptyText, extraHeader, extraCell) {
+            var body = rows.length
+                ? rows.map(function (r, i) {
+                    return '<tr><td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + (i + 1) + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);font-weight:700;">' + String(r.name || '—').replace(/</g, '&lt;') + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.email || '—').replace(/</g, '&lt;') + '</td>' +
+                        (extraCell ? extraCell(r) : '') + '</tr>';
+                }).join('')
+                : '<tr><td colspan="' + (extraHeader ? 4 : 3) + '" style="padding:14px;color:var(--t3);">' + emptyText + '</td></tr>';
+            return '<table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr>' +
+                '<th style="text-align:left;padding:8px;color:var(--t3);">#</th><th style="text-align:left;padding:8px;color:var(--t3);">Name</th><th style="text-align:left;padding:8px;color:var(--t3);">Email</th>' +
+                (extraHeader ? '<th style="text-align:left;padding:8px;color:var(--t3);">' + extraHeader + '</th>' : '') +
+                '</tr></thead><tbody>' + body + '</tbody></table>';
         }
 
         window.smShowUnmappedServiceManagers = function () {
             if (!smIsAdminUser()) return;
-            var rows = smUnmappedServiceManagers();
+            var missingMapping = smUnmappedServiceManagers();
+            var missingList = smActiveMappedMissingFromServiceList();
             var existing = document.getElementById('smUnmappedSmModal');
             if (existing) existing.remove();
             var modal = document.createElement('div');
             modal.id = 'smUnmappedSmModal';
             modal.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
-            var body = rows.length
-                ? rows.map(function (r, i) {
-                    return '<tr><td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + (i + 1) + '</td>' +
-                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);font-weight:700;">' + String(r.name || '').replace(/</g, '&lt;') + '</td>' +
-                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.email || '—').replace(/</g, '&lt;') + '</td>' +
-                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + r.accounts + '</td></tr>';
-                }).join('')
-                : '<tr><td colspan="4" style="padding:14px;color:var(--t3);">All service managers on these accounts are in Account Mapping.</td></tr>';
-            modal.innerHTML = '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;width:100%;max-width:620px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--ch);">' +
+            modal.innerHTML = '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;width:100%;max-width:680px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--ch);">' +
                 '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border);">' +
-                '<div><div style="font-weight:800;color:var(--t1);">Not in Account Mapping</div>' +
-                '<div style="font-size:12px;color:var(--t3);margin-top:3px;">' + rows.length + ' service manager' + (rows.length === 1 ? '' : 's') + ' on the current accounts</div></div>' +
+                '<div><div style="font-weight:800;color:var(--t1);">Account Mapping gaps</div>' +
+                '<div style="font-size:12px;color:var(--t3);margin-top:3px;">' + missingMapping.length + ' not in Account Mapping · ' + missingList.length + ' active in mapping but not on Service Management list</div></div>' +
                 '<button type="button" onclick="document.getElementById(\'smUnmappedSmModal\').remove()" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Close</button></div>' +
-                '<div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr>' +
-                '<th style="text-align:left;padding:8px;color:var(--t3);">#</th><th style="text-align:left;padding:8px;color:var(--t3);">Name</th><th style="text-align:left;padding:8px;color:var(--t3);">Email</th><th style="text-align:left;padding:8px;color:var(--t3);">Accounts</th>' +
-                '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+                '<div style="overflow:auto;padding:8px 0 12px;">' +
+                '<div style="padding:8px 16px 4px;font-weight:800;color:var(--t1);">Not in Account Mapping</div>' +
+                smGapTableHtml(missingMapping, 'Every service manager email on the Service Management list is in Account Mapping.', 'Accounts', function (r) {
+                    return '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + r.accounts + '</td>';
+                }) +
+                '<div style="padding:14px 16px 4px;font-weight:800;color:var(--t1);">Active in Account Mapping, not on Service Management list</div>' +
+                smGapTableHtml(missingList, 'Every active Account Mapping email is on the Service Management list.', 'Team', function (r) {
+                    return '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.team || '—').replace(/</g, '&lt;') + '</td>';
+                }) +
+                '</div></div>';
             modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
             if (typeof window.smMountPopup === 'function') window.smMountPopup(modal);
             else document.body.appendChild(modal);
@@ -8948,7 +9021,7 @@ if (role === 'Line Manager') {
                 </div>
                 <div class="stat-card sm-staff-card">
                     <div class="stat-label" style="display:flex;align-items:center;gap:6px;">Service Managers ${smServiceManagerCountInfoHtml()}</div>
-                    <div class="stat-value">${new Set(filtered.map(a => a.sm).filter(Boolean)).size}</div>
+                    <div class="stat-value">${smActiveServiceManagerTotal()}</div>
                     <div class="stat-subtitle">Active Managers</div>
                     ${smStaffHtml}
                 </div>
