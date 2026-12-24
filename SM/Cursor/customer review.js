@@ -636,10 +636,24 @@ function csApplyPortalDoaContext() {
     if (u.doaForEmail) CS_USER_CONTEXT.userEmail = u.doaForEmail;
 }
 
+function csIsTsmTeam(team) {
+    return team === 'TSM_ME' || team === 'TSM_SE';
+}
+
+function csLmTeamFromAccounts(lmName) {
+    const teams = [...new Set(CS_ACCOUNTS.filter(a => a.lm === lmName).map(a => a.team).filter(Boolean))];
+    const hasDSM = teams.includes('DSM');
+    const hasTSM = teams.some(csIsTsmTeam);
+    if (hasDSM && hasTSM) return 'MIXED';
+    if (hasDSM) return 'DSM';
+    if (hasTSM) return teams.find(csIsTsmTeam) || 'TSM_ME';
+    return teams[0] || null;
+}
+
 function csDetermineUserRole() {
     csApplyPortalDoaContext();
     // Inherit TSM Manager flag from main USER_CONTEXT
-    CS_USER_CONTEXT.isTSMManager = (window.USER_CONTEXT && window.USER_CONTEXT.isTSMManager) ? true : false;
+    CS_USER_CONTEXT.isTSMManager = (window.USER_CONTEXT && (window.USER_CONTEXT.isTSMManager || window.USER_CONTEXT.role === 'TSM Manager')) ? true : false;
 
     if (window.USER_CONTEXT && window.USER_CONTEXT.isDOA) {
         var portalRole = window.USER_CONTEXT.role || '';
@@ -649,18 +663,17 @@ function csDetermineUserRole() {
         else if (portalRole === 'Service Manager') { CS_USER_CONTEXT.role = 'SM'; }
         else { CS_USER_CONTEXT.role = 'SD'; }
         if (CS_USER_CONTEXT.role === 'SD') {
-            CS_USER_CONTEXT.userTeam = 'ALL';
+            CS_USER_CONTEXT.userTeam = CS_USER_CONTEXT.isTSMManager ? 'TSM' : 'ALL';
         } else if (CS_USER_CONTEXT.role === 'SM') {
             const smAccounts = CS_ACCOUNTS.filter(a => a.sm === CS_USER_CONTEXT.userName);
             const hasDSM = smAccounts.some(a => a.team === 'DSM');
-            const hasTSM = smAccounts.some(a => ['TSM_ME','TSM_SE'].includes(a.team));
+            const hasTSM = smAccounts.some(a => csIsTsmTeam(a.team));
             if (hasDSM && hasTSM) CS_USER_CONTEXT.userTeam = 'MIXED';
             else if (hasDSM) CS_USER_CONTEXT.userTeam = 'DSM';
-            else if (hasTSM) CS_USER_CONTEXT.userTeam = smAccounts.find(a => ['TSM_ME','TSM_SE'].includes(a.team))?.team || null;
+            else if (hasTSM) CS_USER_CONTEXT.userTeam = smAccounts.find(a => csIsTsmTeam(a.team))?.team || null;
             else CS_USER_CONTEXT.userTeam = null;
         } else if (CS_USER_CONTEXT.role === 'LM') {
-            const acct = CS_ACCOUNTS.find(a => a.lm === CS_USER_CONTEXT.userName);
-            CS_USER_CONTEXT.userTeam = acct ? acct.team : null;
+            CS_USER_CONTEXT.userTeam = csLmTeamFromAccounts(CS_USER_CONTEXT.userName);
         }
         return;
     }
@@ -680,18 +693,17 @@ function csDetermineUserRole() {
         else                                                                { CS_USER_CONTEXT.role = 'SD'; }
     }
     if (CS_USER_CONTEXT.role === 'SD') {
-        CS_USER_CONTEXT.userTeam = 'ALL';
+        CS_USER_CONTEXT.userTeam = CS_USER_CONTEXT.isTSMManager ? 'TSM' : 'ALL';
     } else if (CS_USER_CONTEXT.role === 'SM') {
         const smAccounts = CS_ACCOUNTS.filter(a => a.sm === CS_USER_CONTEXT.userName);
         const hasDSM = smAccounts.some(a => a.team === 'DSM');
-        const hasTSM = smAccounts.some(a => ['TSM_ME','TSM_SE'].includes(a.team));
+        const hasTSM = smAccounts.some(a => csIsTsmTeam(a.team));
         if (hasDSM && hasTSM) CS_USER_CONTEXT.userTeam = 'MIXED';
         else if (hasDSM) CS_USER_CONTEXT.userTeam = 'DSM';
-        else if (hasTSM) CS_USER_CONTEXT.userTeam = smAccounts.find(a => ['TSM_ME','TSM_SE'].includes(a.team))?.team || null;
+        else if (hasTSM) CS_USER_CONTEXT.userTeam = smAccounts.find(a => csIsTsmTeam(a.team))?.team || null;
         else CS_USER_CONTEXT.userTeam = null;
     } else if (CS_USER_CONTEXT.role === 'LM') {
-        const acct = CS_ACCOUNTS.find(a => a.lm === CS_USER_CONTEXT.userName);
-        CS_USER_CONTEXT.userTeam = acct ? acct.team : null;
+        CS_USER_CONTEXT.userTeam = csLmTeamFromAccounts(CS_USER_CONTEXT.userName);
     }
 }
 
@@ -731,7 +743,8 @@ const showHC  = isAdmin || CS_USER_CONTEXT.isTSMManager || tsmTeams.includes(tea
     if (msrBtn) msrBtn.style.display = showMSR ? 'inline-flex' : 'none';
     if (qsrBtn) qsrBtn.style.display = showQSR ? 'inline-flex' : 'none';
     if (hcBtn)  hcBtn.style.display  = showHC  ? 'inline-flex' : 'none';
-    if (isAdmin || dsmTeams.includes(team) || team === 'MIXED') CS_ACTIVE_TAB = 'MSR';
+    if (CS_USER_CONTEXT.isTSMManager || tsmTeams.includes(team) || team === 'TSM') CS_ACTIVE_TAB = 'QSR';
+    else if (isAdmin || dsmTeams.includes(team) || team === 'MIXED') CS_ACTIVE_TAB = 'MSR';
     else if (tsmTeams.includes(team)) CS_ACTIVE_TAB = 'QSR';
     csSetTab(CS_ACTIVE_TAB);
 }
@@ -759,6 +772,7 @@ function csRestoreTimeFilters(tab) {
     return true;
 }
 window.csSetTab = function(tab) {
+    if (CS_USER_CONTEXT.isTSMManager && tab === 'MSR') tab = 'QSR';
     if (CS_ACTIVE_TAB && CS_ACTIVE_TAB !== tab) csCaptureTimeFilters(CS_ACTIVE_TAB);
     CS_ACTIVE_TAB = tab;
     ['MSR','QSR','HC'].forEach(function(t) {
@@ -1273,6 +1287,9 @@ function csGetFilteredByRole() {
             return a && csGetReviewType(r, a) === 'QSR';
         });
     }
+    if (CS_USER_CONTEXT.isTSMManager) {
+        reviews = reviews.filter(r => { const a = CS_ACCOUNTS.find(x => x.code === r.accountCode); return a && csIsTsmTeam(a.team); });
+    }
     if (CS_USER_CONTEXT.role === 'SM') {
         reviews = reviews.filter(r => { const a = CS_ACCOUNTS.find(x => x.code === r.accountCode); return a && a.sm === CS_USER_CONTEXT.userName; });
     } else if (CS_USER_CONTEXT.role === 'LM') {
@@ -1280,6 +1297,9 @@ function csGetFilteredByRole() {
             reviews = reviews.filter(r => { const a = CS_ACCOUNTS.find(x => x.code === r.accountCode); return a && a.sm === CS_USER_CONTEXT.selectedSM; });
         } else {
             reviews = reviews.filter(r => { const a = CS_ACCOUNTS.find(x => x.code === r.accountCode); return a && a.lm === CS_USER_CONTEXT.userName; });
+        }
+        if (CS_USER_CONTEXT.userTeam === 'TSM_ME' || CS_USER_CONTEXT.userTeam === 'TSM_SE' || CS_USER_CONTEXT.userTeam === 'TSM') {
+            reviews = reviews.filter(r => { const a = CS_ACCOUNTS.find(x => x.code === r.accountCode); return a && csIsTsmTeam(a.team); });
         }
     } else if (CS_USER_CONTEXT.role === 'SD') {
         if (CS_USER_CONTEXT.selectedSM) {
@@ -1815,7 +1835,8 @@ function csRenderTiles() {
     const selSM = CS_USER_CONTEXT.selectedSM;
     if (CS_USER_CONTEXT.role === 'SD') {
         const tabReviews = csGetDashboardReviewsFiltered({ searchT:'' });
-        const lms = [...new Set(CS_ACCOUNTS.map(a=>a.lm))].filter(Boolean).sort();
+        const scopedAccounts = CS_USER_CONTEXT.isTSMManager ? CS_ACCOUNTS.filter(a => csIsTsmTeam(a.team)) : CS_ACCOUNTS;
+        const lms = [...new Set(scopedAccounts.map(a=>a.lm))].filter(Boolean).sort();
         const lmsToShow = selLM ? lms.filter(lm=>lm===selLM) : lms;
         const lmTiles = lmsToShow.map(lm => {
             const reviews = tabReviews.filter(r=>CS_ACCOUNTS.some(a=>a.code===r.accountCode&&a.lm===lm));
@@ -1823,7 +1844,7 @@ function csRenderTiles() {
         }).join('');
         html += `<div class="line-managers-grid" style="margin-bottom:1.5rem;">${lmTiles}</div>`;
         if (selLM) {
-            const sms = [...new Set(CS_ACCOUNTS.filter(a=>a.lm===selLM).map(a=>a.sm))].filter(Boolean);
+            const sms = [...new Set(scopedAccounts.filter(a=>a.lm===selLM).map(a=>a.sm))].filter(Boolean);
             const smStats = sms.map(sm=>({ name:sm, reviews:tabReviews.filter(r=>CS_ACCOUNTS.some(a=>a.code===r.accountCode&&a.sm===sm)) }))
                 .filter(s=>s.reviews.length>0)
                 .sort((a,b)=>b.reviews.filter(r=>r.status==='Completed').length - a.reviews.filter(r=>r.status==='Completed').length);
@@ -1836,7 +1857,8 @@ function csRenderTiles() {
         }
     } else if (CS_USER_CONTEXT.role === 'LM') {
         const tabReviews = csGetDashboardReviewsFiltered({ searchT:'' });
-        const sms = [...new Set(CS_ACCOUNTS.filter(a=>a.lm===CS_USER_CONTEXT.userName).map(a=>a.sm))].filter(Boolean);
+        const lmAccounts = CS_ACCOUNTS.filter(a => a.lm === CS_USER_CONTEXT.userName && ((CS_USER_CONTEXT.userTeam === 'TSM_ME' || CS_USER_CONTEXT.userTeam === 'TSM_SE' || CS_USER_CONTEXT.userTeam === 'TSM') ? csIsTsmTeam(a.team) : true));
+        const sms = [...new Set(lmAccounts.map(a=>a.sm))].filter(Boolean);
         const smStats = sms.map(sm=>({ name:sm, reviews:tabReviews.filter(r=>CS_ACCOUNTS.some(a=>a.code===r.accountCode&&a.sm===sm)) }))
             .filter(s=>s.reviews.length>0)
             .sort((a,b)=>b.reviews.filter(r=>r.status==='Completed').length - a.reviews.filter(r=>r.status==='Completed').length);
@@ -4076,6 +4098,7 @@ window.csAutoCreateReviews = async function () {
         let created = 0, skipped = 0;
 
         for (const account of CS_ACCOUNTS) {
+            if (CS_USER_CONTEXT.isTSMManager && !csIsTsmTeam(account.team)) { skipped++; continue; }
             if (account.serviceRequired !== 'True') { skipped++; continue; }
             if (csIsCallCentreTeam(account.team)) { skipped++; continue; }
 
