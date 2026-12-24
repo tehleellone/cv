@@ -1144,7 +1144,7 @@
         }
 
         .stat-card.sm-staff-card {
-            min-width: 230px;
+            min-width: 250px;
         }
         .sm-staff-lines {
             margin-top: .55rem;
@@ -3070,6 +3070,7 @@
                                 <h3 class="table-title"><i data-lucide="clipboard-list" style="width: 20px; height: 20px; display: inline-block; vertical-align: left; margin-right: 8px;"></i>Detailed Account Information</h3>
                                 <span id="smAssignmentBackfillStatus" style="font-size:12px;color:var(--t3);margin-left:8px;"></span>
                                 <div class="table-actions">
+                                    <button type="button" id="smPreviewAssignmentBtn" class="export-btn" onclick="smPreviewAssignmentDates()" style="display:none;"><i data-lucide="eye" style="width: 16px; height: 16px; display: inline-block; vertical-align: middle; margin-right: 6px;"></i>Preview Assignment Dates</button>
                                     <select class="filter-select" id="transferStatusFilterMain" onchange="applyTransferFilter()" style="width:auto;font-size:12px;">
                                         <option value="">All Accounts</option>
                                         <option value="Transfer_Pending">⏳ Pending AM Approval</option>
@@ -3782,6 +3783,48 @@
             font-size: .78rem;
             font-weight: 800;
         }
+        .sm-history-info-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            margin-left: 0;
+            padding: 0;
+            border: 1px solid var(--border);
+            border-radius: 50%;
+            background: var(--bg-card);
+            color: var(--acc);
+            cursor: pointer;
+            vertical-align: middle;
+        }
+        .sm-history-info-btn:hover,
+        .sm-history-info-btn:focus-visible {
+            border-color: var(--border-s);
+            background: var(--bg-hover);
+            outline: none;
+        }
+        .sm-assignment-preview-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        .sm-assignment-preview-table th,
+        .sm-assignment-preview-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+            vertical-align: middle;
+            color: var(--t1);
+        }
+        .sm-assignment-preview-table th {
+            position: sticky;
+            top: 0;
+            background: var(--bg-secondary);
+            color: var(--t2);
+            font-size: 11px;
+            font-weight: 700;
+        }
         .sm-history-changes-table {
             width: 100%;
             border-collapse: collapse;
@@ -4249,6 +4292,31 @@
         </div>
     </div>
 
+    <div id="smAssignmentPreviewModal" style="display:none;position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:24px;">
+        <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:18px;max-width:1180px;width:100%;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 24px 64px rgba(0,0,0,.35);overflow:hidden;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--border);background:var(--bg-secondary);">
+                <div>
+                    <div style="font-size:17px;font-weight:800;color:var(--t1);">Assignment Date preview</div>
+                    <div style="font-size:12px;color:var(--t3);margin-top:4px;">Proposed date is the last Team change. Nothing is written until Finalize.</div>
+                    <div id="smAssignmentPreviewSummary" style="font-size:12px;color:var(--t2);margin-top:8px;"></div>
+                </div>
+                <button type="button" onclick="smCloseAssignmentPreview()" style="background:rgba(239,68,68,.12);border:none;border-radius:10px;width:36px;height:36px;cursor:pointer;color:#ef4444;font-size:20px;line-height:1;">×</button>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;padding:12px 22px;border-bottom:1px solid var(--border);">
+                <input type="text" class="search-box" id="smAssignmentPreviewSearch" placeholder="Search preview..." oninput="smRenderAssignmentPreviewRows()" style="max-width:280px;">
+                <label style="font-size:12px;color:var(--t2);display:flex;align-items:center;gap:6px;">
+                    <input type="checkbox" id="smAssignmentPreviewChangesOnly" checked onchange="smRenderAssignmentPreviewRows()">
+                    Changes only
+                </label>
+            </div>
+            <div id="smAssignmentPreviewBody" style="padding:0 0 8px;overflow:auto;flex:1;"></div>
+            <div style="padding:14px 22px;border-top:1px solid var(--border);background:var(--bg-secondary);display:flex;justify-content:flex-end;gap:10px;">
+                <button type="button" class="reset-btn" onclick="smCloseAssignmentPreview()">Close</button>
+                <button type="button" class="export-btn" id="smFinalizeAssignmentBtn" onclick="smFinalizeAssignmentDates()" disabled>Finalize</button>
+            </div>
+        </div>
+    </div>
+
     <div id="smDuplicateAccountModal" style="display:none;position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:24px;">
         <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:18px;max-width:560px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.35);overflow:hidden;">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 22px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,rgba(239,68,68,.08),rgba(249,115,22,.06));">
@@ -4539,6 +4607,11 @@ let charts = {};
         function smIsPocCategoryEditable(category) {
             const map = window.POC_DETAILS_ENABLED_TYPES || {};
             return !!map[category];
+        }
+
+        function smIsPocFieldEditable(category, fieldKey) {
+            if (category === 'primary') return fieldKey === 'pocName' || fieldKey === 'pocPhone';
+            return smIsPocCategoryEditable(category);
         }
 
         function smCanViewAccountSearchPocDetails() {
@@ -5300,6 +5373,14 @@ function computeLMRNPS(rnpsGrouped) {
             return String(raw).replace(/\u00a0/g, ' ').trim();
         }
 
+        function smBuildLocalDate(year, monthIndex, day, hour, minute, second) {
+            if (monthIndex < 0 || monthIndex > 11 || day < 1 || day > 31) return null;
+            var d = new Date(year, monthIndex, day, hour || 0, minute || 0, second || 0);
+            if (isNaN(d.getTime())) return null;
+            if (d.getFullYear() !== year || d.getMonth() !== monthIndex || d.getDate() !== day) return null;
+            return d;
+        }
+
         function smParseSpDate(val) {
             if (!val) return null;
             if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
@@ -5309,19 +5390,56 @@ function computeLMRNPS(rnpsGrouped) {
                 var dm = new Date(parseInt(m[1], 10));
                 return isNaN(dm.getTime()) ? null : dm;
             }
-            var dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i);
-            if (dmy) {
-                var day = parseInt(dmy[1], 10);
-                var month = parseInt(dmy[2], 10) - 1;
-                var year = parseInt(dmy[3], 10);
-                var hour = parseInt(dmy[4] || '0', 10);
-                var minute = parseInt(dmy[5] || '0', 10);
-                var second = parseInt(dmy[6] || '0', 10);
-                var ap = (dmy[7] || '').toUpperCase();
+            var isoDateOnly = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (isoDateOnly) {
+                return smBuildLocalDate(
+                    parseInt(isoDateOnly[1], 10),
+                    parseInt(isoDateOnly[2], 10) - 1,
+                    parseInt(isoDateOnly[3], 10),
+                    0, 0, 0
+                );
+            }
+            var named = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i);
+            if (named) {
+                var months = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+                var namedMonth = months[named[2].slice(0, 3).toLowerCase()];
+                var namedHour = parseInt(named[4] || '0', 10);
+                var namedAp = (named[7] || '').toUpperCase();
+                if (namedAp === 'PM' && namedHour < 12) namedHour += 12;
+                if (namedAp === 'AM' && namedHour === 12) namedHour = 0;
+                if (namedMonth !== undefined) {
+                    return smBuildLocalDate(
+                        parseInt(named[3], 10),
+                        namedMonth,
+                        parseInt(named[1], 10),
+                        namedHour,
+                        parseInt(named[5] || '0', 10),
+                        parseInt(named[6] || '0', 10)
+                    );
+                }
+            }
+            // SharePoint history on this farm shows M/D/YYYY, e.g. 8/19/2026 and 2/17/2026.
+            var mdY = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i);
+            if (mdY) {
+                var first = parseInt(mdY[1], 10);
+                var second = parseInt(mdY[2], 10);
+                var year = parseInt(mdY[3], 10);
+                var hour = parseInt(mdY[4] || '0', 10);
+                var minute = parseInt(mdY[5] || '0', 10);
+                var sec = parseInt(mdY[6] || '0', 10);
+                var ap = (mdY[7] || '').toUpperCase();
                 if (ap === 'PM' && hour < 12) hour += 12;
                 if (ap === 'AM' && hour === 12) hour = 0;
-                var dmyDate = new Date(year, month, day, hour, minute, second);
-                return isNaN(dmyDate.getTime()) ? null : dmyDate;
+                var month;
+                var day;
+                if (first > 12 && second <= 12) {
+                    day = first;
+                    month = second;
+                } else {
+                    month = first;
+                    day = second;
+                }
+                return smBuildLocalDate(year, month - 1, day, hour, minute, sec);
             }
             var d = new Date(s);
             return isNaN(d.getTime()) ? null : d;
@@ -5341,6 +5459,30 @@ function computeLMRNPS(rnpsGrouped) {
             var d = smParseSpDate(iso);
             if (!d) return String(iso);
             return d.toLocaleDateString('en-GB');
+        }
+
+        function smFormatAssignmentAge(assignmentDate) {
+            var start = smParseSpDate(assignmentDate);
+            if (!start) return '';
+            var today = new Date();
+            var end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            var from = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+            if (end < from) return '0 days';
+
+            var years = end.getFullYear() - from.getFullYear();
+            var months = end.getMonth() - from.getMonth();
+            var days = end.getDate() - from.getDate();
+            if (days < 0) {
+                months -= 1;
+                days += new Date(end.getFullYear(), end.getMonth(), 0).getDate();
+            }
+            if (months < 0) {
+                years -= 1;
+                months += 12;
+            }
+            if (years >= 1) return years + ' year ' + months + ' month';
+            if (months >= 1) return months + ' month ' + days + ' days';
+            return days + ' days';
         }
 
         function smNormTeamValue(val) {
@@ -5430,15 +5572,23 @@ function computeLMRNPS(rnpsGrouped) {
             try { doc = new DOMParser().parseFromString(inner, 'text/xml'); } catch (e) { return []; }
             if (doc.querySelector('parsererror')) return [];
             var versions = [];
-            doc.querySelectorAll('Version').forEach(function (v) {
+            var versionNodes = doc.getElementsByTagName('Version');
+            for (var vi = 0; vi < versionNodes.length; vi++) {
+                var v = versionNodes[vi];
                 var label = v.getAttribute('Version') || v.getAttribute('VersionLabel') || v.getAttribute('version') || '';
                 if (!label || !/\d/.test(label)) {
                     var verId = parseInt(v.getAttribute('VersionId') || v.getAttribute('versionid') || '0', 10);
                     if (verId) label = (verId / 512).toFixed(1);
                 }
-                var fieldEl = v.querySelector('Field[Name="Team"]') || v.querySelector('Field[name="Team"]') || v.querySelector('Field');
-                var val = '';
-                if (fieldEl) val = fieldEl.getAttribute('Value') || fieldEl.getAttribute('value') || (fieldEl.textContent || '');
+                var val = v.getAttribute('Team') || v.getAttribute('team') || '';
+                if (!val) {
+                    var fieldEl = v.querySelector('Field[Name="Team"]') || v.querySelector('Field[name="Team"]') || v.querySelector('Field');
+                    if (fieldEl) val = fieldEl.getAttribute('Value') || fieldEl.getAttribute('value') || (fieldEl.textContent || '');
+                }
+                if (!val) {
+                    var teamEl = v.getElementsByTagName('Team')[0];
+                    if (teamEl) val = teamEl.textContent || '';
+                }
                 var modified = v.getAttribute('Modified') || v.getAttribute('modified') || v.getAttribute('Created') || v.getAttribute('created') || '';
                 if (label && /\d/.test(String(label))) {
                     versions.push({
@@ -5447,7 +5597,7 @@ function computeLMRNPS(rnpsGrouped) {
                         date: modified
                     });
                 }
-            });
+            }
             return versions;
         }
 
@@ -5704,6 +5854,12 @@ function computeLMRNPS(rnpsGrouped) {
 
         var SM_ASSIGNMENT_FIX_EMAIL = 'tehleel.lone1@du.ae';
 
+        // MANUAL Assignment Date preview.
+        // false = hide Preview Assignment Dates. Do not run preview on load/refresh.
+        // true  = show Preview Assignment Dates for Admin. Assignment Date = last Team column change.
+        // Preview never writes. SharePoint is updated only after Finalize.
+        var SM_RUN_ASSIGNMENT_DATE_CHECK = false;
+
         function smStartOfToday() {
             var now = new Date();
             return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -5812,45 +5968,105 @@ function computeLMRNPS(rnpsGrouped) {
                 var asgChange = smHistoryChangeValue(row.entry, ['assignment date', 'assignment_date']);
                 if (teamChange !== null) team = smNormTeamValue(teamChange);
                 if (asgChange !== null) assignmentDate = asgChange;
-                return { date: row.date, team: team, assignmentDate: assignmentDate };
+                return { date: row.date, team: team, assignmentDate: assignmentDate, versionLabel: row.entry.versionLabel };
             });
         }
 
         async function smLoadAssignmentVersionSnapshots(itemId) {
-            var html = await smFetchVersionsPageHtml(itemId);
-            var entries = smParseVersionsPageHtml(html);
-            if (!entries.length) {
-                entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
+            var entries = [];
+            try {
+                var html = await smFetchVersionsPageHtml(itemId);
+                entries = smParseVersionsPageHtml(html);
+                if (!entries.length) {
+                    entries = smParseVersionsPageHtmlFallback(new DOMParser().parseFromString(html, 'text/html'));
+                }
+            } catch (pageErr) {
+                entries = [];
             }
-            if (!entries.length) return [];
-            var teamMap = {};
+
+            var soapRows = [];
             try {
                 var guid = await smGetListGuid();
-                teamMap = smSoapValueMap(await smSoapGetFieldVersions(guid, itemId, 'Team'));
+                soapRows = await smSoapGetTeamVersions(guid, itemId);
             } catch (soapErr) {
-                teamMap = {};
+                soapRows = [];
             }
-            return smSnapshotsFromHistoryEntries(entries, teamMap, {});
+
+            var teamByKey = {};
+            var dateByKey = {};
+            (soapRows || []).forEach(function (row) {
+                var key = smNormVersionKey(row.versionLabel);
+                if (row.team) teamByKey[key] = row.team;
+                if (row.date) dateByKey[key] = row.date;
+            });
+
+            if (entries.length) {
+                var team = '';
+                return entries.slice().sort(function (a, b) {
+                    return parseFloat(a.versionLabel) - parseFloat(b.versionLabel);
+                }).map(function (entry) {
+                    var key = smNormVersionKey(entry.versionLabel);
+                    if (teamByKey[key]) team = teamByKey[key];
+                    var pageTeam = smHistoryChangeValue(entry, ['team']);
+                    if (pageTeam !== null) team = smNormTeamValue(pageTeam);
+                    return {
+                        versionLabel: entry.versionLabel,
+                        date: entry.created || dateByKey[key] || '',
+                        team: team
+                    };
+                });
+            }
+
+            var carried = '';
+            return (soapRows || []).slice().sort(function (a, b) {
+                return parseFloat(a.versionLabel) - parseFloat(b.versionLabel);
+            }).map(function (row) {
+                if (row.team) carried = row.team;
+                return {
+                    versionLabel: row.versionLabel,
+                    date: row.date,
+                    team: carried
+                };
+            });
         }
 
-        function smTeamSetDateFromSnapshots(snapshots) {
+        function smAssignmentDateWriteValue(parsed) {
+            var noon = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 12, 0, 0);
+            return noon.toISOString();
+        }
+
+        function smLastTeamChangeFromSnapshots(snapshots) {
+            var ordered = (snapshots || []).slice().sort(function (a, b) {
+                var va = parseFloat(a && a.versionLabel);
+                var vb = parseFloat(b && b.versionLabel);
+                if (!isNaN(va) && !isNaN(vb) && va !== vb) return va - vb;
+                var da = smParseSpDate(a && a.date);
+                var db = smParseSpDate(b && b.date);
+                return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+            });
             var prev = '';
-            var first = '';
-            var last = '';
-            (snapshots || []).forEach(function (row) {
+            var last = null;
+            ordered.forEach(function (row) {
                 var team = smNormTeamValue(row.team);
                 var parsed = smParseSpDate(row.date);
                 if (!parsed || !team) return;
-                var iso = parsed.toISOString();
-                if (!prev) {
-                    first = iso;
-                    last = iso;
-                } else if (team !== prev) {
-                    last = iso;
+                if (!prev || team !== prev) {
+                    last = {
+                        iso: smAssignmentDateWriteValue(parsed),
+                        fromTeam: prev,
+                        toTeam: team,
+                        versionLabel: row.versionLabel || '',
+                        when: parsed
+                    };
                 }
                 prev = team;
             });
-            return last || first || '';
+            return last;
+        }
+
+        function smTeamSetDateFromSnapshots(snapshots) {
+            var last = smLastTeamChangeFromSnapshots(snapshots);
+            return last ? last.iso : '';
         }
 
         function smPreviousAssignmentDate(snapshots) {
@@ -5873,66 +6089,225 @@ function computeLMRNPS(rnpsGrouped) {
             return !smSameCalendarDay(current, next);
         }
 
-        async function smBackfillMissingAssignmentDates() {
+        function smEscapeHtml(val) {
+            return String(val == null ? '' : val)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function smAccountHistoryIconHtml(data) {
+            if (!data || (!data.spItemId && !data.code)) return '';
+            var itemId = data.spItemId ? Number(data.spItemId) : 0;
+            var code = String(data.code || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return '<button type="button" class="sm-history-info-btn" title="View history" aria-label="View history" onclick="event.stopPropagation();smOpenAccountHistory(' + itemId + ',\'' + code + '\')">' +
+                '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg></button>';
+        }
+
+        window.smOpenAccountHistory = async function (itemId, code) {
+            var row = (ALL_DATA || []).filter(function (item) {
+                return (itemId && Number(item.spItemId) === Number(itemId)) || (code && String(item.code) === String(code));
+            })[0] || (window._smAssignmentPreviewRows || []).filter(function (item) {
+                return (itemId && Number(item.spItemId) === Number(itemId)) || (code && String(item.code) === String(code));
+            })[0];
+            if (!itemId && code && typeof smFetchListItemId === 'function') {
+                try { itemId = await smFetchListItemId(code); } catch (e) { itemId = 0; }
+            }
+            if (!itemId) {
+                alert('This account has no SharePoint item to show history for.');
+                return;
+            }
+            var heading = row ? (row.code + (row.customer ? ' · ' + row.customer : '')) : (code || ('Item ' + itemId));
+            if (typeof smShowItemHistoryForList === 'function') {
+                smShowItemHistoryForList(SP_LIST, itemId, heading);
+            }
+        };
+
+        function smCloseAssignmentPreview() {
+            var modal = document.getElementById('smAssignmentPreviewModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function smRenderAssignmentPreviewRows() {
+            var body = document.getElementById('smAssignmentPreviewBody');
+            if (!body) return;
+            var rows = window._smAssignmentPreviewRows || [];
+            var q = ((document.getElementById('smAssignmentPreviewSearch') || {}).value || '').toLowerCase();
+            var changesOnly = !!(document.getElementById('smAssignmentPreviewChangesOnly') || {}).checked;
+            var visible = rows.filter(function (row) {
+                if (changesOnly && row.status !== 'change') return false;
+                if (!q) return true;
+                return [row.code, row.customer, row.team, row.currentText, row.proposedText, row.changeText].join(' ').toLowerCase().indexOf(q) >= 0;
+            });
+            if (!visible.length) {
+                body.innerHTML = '<div style="padding:28px 22px;color:var(--t3);font-size:13px;">No preview rows match this filter.</div>';
+                return;
+            }
+            var html = '<table class="sm-assignment-preview-table"><thead><tr>' +
+                '<th>Account</th><th>Customer</th><th>Current Assignment Date</th><th>Proposed Assignment Date</th><th>Last Team change</th><th>History</th>' +
+                '</tr></thead><tbody>';
+            visible.forEach(function (row) {
+                html += '<tr>' +
+                    '<td style="font-weight:700;">' + smEscapeHtml(row.code) + '</td>' +
+                    '<td>' + smEscapeHtml(row.customer) + '</td>' +
+                    '<td>' + smEscapeHtml(row.currentText || '—') + '</td>' +
+                    '<td>' + smEscapeHtml(row.proposedText || '—') + '</td>' +
+                    '<td>' + smEscapeHtml(row.changeText || '—') + '</td>' +
+                    '<td>' + smAccountHistoryIconHtml(row) + '</td>' +
+                    '</tr>';
+            });
+            html += '</tbody></table>';
+            body.innerHTML = html;
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+
+        function smOpenAssignmentPreviewModal() {
+            var modal = document.getElementById('smAssignmentPreviewModal');
+            if (modal) modal.style.display = 'flex';
+        }
+
+        async function smPreviewAssignmentDates() {
+            if (!SM_RUN_ASSIGNMENT_DATE_CHECK) return;
             if (LOCAL_DEV_MODE) return;
             if (window._smAssignmentBackfillRunning) return;
             if (!(USER_CONTEXT && USER_CONTEXT.isAdmin)) return;
-            try {
-                if (localStorage.getItem(smAssignmentFixStorageKey()) === 'done') return;
-            } catch (e) {}
             window._smAssignmentBackfillRunning = true;
+            window._smAssignmentPreviewRows = [];
+            window._smAssignmentPreviewReady = false;
+            var finalizeBtn = document.getElementById('smFinalizeAssignmentBtn');
+            if (finalizeBtn) finalizeBtn.disabled = true;
+            smOpenAssignmentPreviewModal();
+            var summary = document.getElementById('smAssignmentPreviewSummary');
+            var body = document.getElementById('smAssignmentPreviewBody');
+            if (body) body.innerHTML = '<div style="padding:28px 22px;color:var(--t3);font-size:13px;">Reading last Team change for each account…</div>';
             try {
                 var rows = (ALL_DATA || []).filter(function (row) {
                     return row && row.spItemId;
                 });
                 if (!rows.length) {
-                    smSetAssignmentBackfillStatus('');
-                    return;
-                }
-                var digest = await smGetAssignmentBackfillDigest();
-                if (!digest) {
-                    smSetAssignmentBackfillStatus('Assignment Date check could not start.');
+                    if (summary) summary.textContent = 'No accounts loaded.';
                     return;
                 }
                 var checked = 0;
-                var updated = 0;
+                var changed = 0;
+                var same = 0;
                 var skipped = 0;
                 var failed = 0;
-                smSetAssignmentBackfillStatus('Checking Assignment Date… 0/' + rows.length);
+                smSetAssignmentBackfillStatus('Previewing Assignment Date… 0/' + rows.length);
+                if (summary) summary.textContent = 'Previewing 0/' + rows.length + '. Nothing has been written.';
                 await smMapPool(rows, 4, async function (row) {
+                    var preview = {
+                        spItemId: row.spItemId,
+                        code: row.code || '',
+                        customer: row.customer || '',
+                        team: row.team || '',
+                        currentText: smFormatAssignmentDate(row.assignmentDate) || '',
+                        proposedIso: '',
+                        proposedText: '',
+                        changeText: '',
+                        status: 'skip'
+                    };
                     try {
                         var snapshots = await smLoadAssignmentVersionSnapshots(row.spItemId);
-                        var next = smResolveCorrectAssignmentDate(row, snapshots);
-                        if (!next) {
+                        var last = smLastTeamChangeFromSnapshots(snapshots);
+                        if (!last) {
                             skipped++;
-                        } else if (smAssignmentDateNeedsWrite(row.assignmentDate, next)) {
-                            await smPatchListItem(row.spItemId, digest, { Assignment_Date: next });
-                            row.assignmentDate = next;
-                            row.assignmentDays = smAssignmentDaysPassed(next);
-                            updated++;
+                            preview.changeText = 'Team history could not be read';
+                        } else {
+                            preview.proposedIso = last.iso;
+                            preview.proposedText = smFormatAssignmentDate(last.iso);
+                            preview.changeText = (last.fromTeam ? (last.fromTeam + ' → ') : '') + last.toTeam +
+                                (last.versionLabel ? ' · v' + last.versionLabel : '');
+                            if (smAssignmentDateNeedsWrite(row.assignmentDate, last.iso)) {
+                                preview.status = 'change';
+                                changed++;
+                            } else {
+                                preview.status = 'same';
+                                same++;
+                            }
                         }
                     } catch (err) {
                         failed++;
+                        preview.status = 'fail';
+                        preview.changeText = 'History read failed';
                     }
+                    window._smAssignmentPreviewRows.push(preview);
                     checked++;
                     if (checked === rows.length || checked % 20 === 0) {
-                        smSetAssignmentBackfillStatus('Checking Assignment Date… ' + checked + '/' + rows.length);
+                        smSetAssignmentBackfillStatus('Previewing Assignment Date… ' + checked + '/' + rows.length);
+                        if (summary) summary.textContent = 'Previewing ' + checked + '/' + rows.length + '. Changes ' + changed + ', unchanged ' + same + ', skipped ' + skipped + ', failed ' + failed + '. Nothing has been written.';
+                        smRenderAssignmentPreviewRows();
                     }
                 });
-                if (updated && typeof applyFilters === 'function') applyFilters();
-                if (!failed && !skipped) {
-                    try { localStorage.setItem(smAssignmentFixStorageKey(), 'done'); } catch (e2) {}
-                    smSetAssignmentBackfillStatus(updated ? ('Assignment Date corrected on ' + updated + ' records.') : '');
-                } else {
-                    smSetAssignmentBackfillStatus('Assignment Date checked. Updated ' + updated + ', skipped ' + skipped + ', failed ' + failed + '.');
+                window._smAssignmentPreviewReady = true;
+                if (finalizeBtn) finalizeBtn.disabled = changed === 0;
+                if (summary) summary.textContent = 'Preview ready. Changes ' + changed + ', unchanged ' + same + ', skipped ' + skipped + ', failed ' + failed + '. Nothing has been written.';
+                smSetAssignmentBackfillStatus('Assignment Date preview ready. Changes ' + changed + '.');
+                if (!changed) {
+                    var changesOnly = document.getElementById('smAssignmentPreviewChangesOnly');
+                    if (changesOnly) changesOnly.checked = false;
                 }
+                smRenderAssignmentPreviewRows();
             } catch (err) {
-                console.warn('Assignment date correction skipped:', err);
+                console.warn('Assignment date preview skipped:', err);
+                if (summary) summary.textContent = 'Preview could not finish.';
                 smSetAssignmentBackfillStatus('');
             } finally {
                 window._smAssignmentBackfillRunning = false;
             }
         }
+
+        async function smFinalizeAssignmentDates() {
+            if (!(USER_CONTEXT && USER_CONTEXT.isAdmin)) return;
+            if (!window._smAssignmentPreviewReady) return;
+            var rows = (window._smAssignmentPreviewRows || []).filter(function (row) {
+                return row.status === 'change' && row.spItemId && row.proposedIso;
+            });
+            if (!rows.length) return;
+            if (!confirm('Write Assignment Date on ' + rows.length + ' records? This uses the last Team change date from the preview.')) return;
+            var digest = await smGetAssignmentBackfillDigest();
+            if (!digest) {
+                alert('Finalize could not start.');
+                return;
+            }
+            var finalizeBtn = document.getElementById('smFinalizeAssignmentBtn');
+            if (finalizeBtn) finalizeBtn.disabled = true;
+            var updated = 0;
+            var failed = 0;
+            var summary = document.getElementById('smAssignmentPreviewSummary');
+            await smMapPool(rows, 4, async function (preview) {
+                try {
+                    await smPatchListItem(preview.spItemId, digest, { Assignment_Date: preview.proposedIso });
+                    var live = (ALL_DATA || []).filter(function (row) { return Number(row.spItemId) === Number(preview.spItemId); })[0];
+                    if (live) {
+                        live.assignmentDate = preview.proposedIso;
+                        live.assignmentDays = smAssignmentDaysPassed(preview.proposedIso);
+                    }
+                    preview.status = 'same';
+                    preview.currentText = preview.proposedText;
+                    updated++;
+                } catch (err) {
+                    failed++;
+                }
+                if (summary) summary.textContent = 'Writing Assignment Date… ' + (updated + failed) + '/' + rows.length;
+            });
+            if (typeof applyFilters === 'function') applyFilters();
+            if (summary) summary.textContent = 'Finalize finished. Updated ' + updated + ', failed ' + failed + '.';
+            smSetAssignmentBackfillStatus('Assignment Date finalize finished. Updated ' + updated + ', failed ' + failed + '.');
+            smRenderAssignmentPreviewRows();
+        }
+
+        async function smBackfillMissingAssignmentDates() {
+            if (!SM_RUN_ASSIGNMENT_DATE_CHECK) return;
+            await smPreviewAssignmentDates();
+        }
+
+        window.smPreviewAssignmentDates = smPreviewAssignmentDates;
+        window.smFinalizeAssignmentDates = smFinalizeAssignmentDates;
+        window.smCloseAssignmentPreview = smCloseAssignmentPreview;
+        window.smRenderAssignmentPreviewRows = smRenderAssignmentPreviewRows;
 
         async function fetchData() {
             // ===== LOCAL DEV MODE: Return fake data =====
@@ -6028,8 +6403,8 @@ function computeLMRNPS(rnpsGrouped) {
                     assignmentDays: smAssignmentDaysPassed(item.Assignment_Date),
                     created: item.Created || '',
                     modified: item.Modified || '',
-                    modifiedBy: item.Editor ? (item.Editor.Title || '') : '',
-                    modifiedByEmail: item.Editor ? (item.Editor.EMail || '') : '',
+                    modifiedBy: smHistoryPersonLabel(item.Editor ? (item.Editor.Title || '') : '', item.Editor ? (item.Editor.EMail || '') : ''),
+                    modifiedByEmail: smIsHiddenHistoryIdentity(item.Editor ? (item.Editor.EMail || item.Editor.Title || '') : '') ? '' : (item.Editor ? (item.Editor.EMail || '') : ''),
                     pocName: item.POC_x0020_Name || '',
                     pocEmail: item.POC_x0020_Email_x0020_ID || '',
                     pocPhone: item.POC_x0020_Contact_x0020_No || '',
@@ -7742,6 +8117,8 @@ if (!window._smMsDropdownClickBound) {
                 if (USER_CONTEXT.isAdmin) {
                     const btn = document.getElementById('accountRequestsBtn');
                     if (btn) btn.style.display = 'block';
+                    const previewBtn = document.getElementById('smPreviewAssignmentBtn');
+                    if (previewBtn) previewBtn.style.display = SM_RUN_ASSIGNMENT_DATE_CHECK ? 'inline-flex' : 'none';
                 }
                 // Initialize Lucide icons
                 if (typeof lucide !== 'undefined') {
@@ -8324,6 +8701,7 @@ if (role === 'Line Manager') {
             if (t === 'TSMSE' || t === 'TSM_SE') return 'TSM_SE';
             if (t === 'TSMME' || t === 'TSM_ME' || t === 'TSM') return 'TSM_ME';
             if (t === 'DSM') return 'DSM';
+            if (t === 'PSD') return 'PSD';
             return t;
         }
 
@@ -8395,22 +8773,246 @@ if (role === 'Line Manager') {
             else document.body.appendChild(modal);
         };
 
+        function smIsTsmRelatedRole() {
+            var role = USER_CONTEXT && USER_CONTEXT.role;
+            return !!(USER_CONTEXT && (
+                USER_CONTEXT.isTSMManager ||
+                USER_CONTEXT.isTSMSEViewer ||
+                role === 'TSM Manager' ||
+                role === 'TSM_SE_Viewer'
+            ));
+        }
+
         function smBuildSmStaffingTileHtml() {
             var role = USER_CONTEXT && USER_CONTEXT.role;
             var isAdmin = !!(USER_CONTEXT && (USER_CONTEXT.isAdmin || role === 'Admin'));
-            var isTsmMgr = !!(USER_CONTEXT && (USER_CONTEXT.isTSMManager || role === 'TSM Manager'));
-            if (!isAdmin && !isTsmMgr) return '';
+            var isTsmRole = smIsTsmRelatedRole();
+            if (!isAdmin && !isTsmRole) return '';
 
             var se = smCountMappedServiceManagers('TSM_SE');
             var me = smCountMappedServiceManagers('TSM_ME');
             var dsm = smCountMappedServiceManagers('DSM');
+            var psd = smCountMappedServiceManagers('PSD');
             var html = '<div class="sm-staff-lines">';
             html += smStaffingLine('TSM_SE', 'TSM_SE', se, 20);
             html += smStaffingLine('TSM_ME', 'TSM_ME', me, 30);
-            html += smStaffingLine('DSM', 'DSM', dsm, null);
+            if (isAdmin) {
+                html += smStaffingLine('DSM', 'DSM', dsm, null);
+                html += smStaffingLine('PSD', 'PSD', psd, null);
+            }
             html += '</div>';
             return html;
         }
+
+        function smIsAdminUser() {
+            return !!(USER_CONTEXT && (USER_CONTEXT.isAdmin || USER_CONTEXT.role === 'Admin'));
+        }
+
+        function smVisibleStaffingTeamKeys() {
+            if (smIsAdminUser()) return ['TSM_SE', 'TSM_ME', 'DSM', 'PSD'];
+            if (smIsTsmRelatedRole()) return ['TSM_SE', 'TSM_ME'];
+            return [];
+        }
+
+        function smActiveServiceManagerTotal() {
+            var teams = smVisibleStaffingTeamKeys();
+            if (!teams.length) return new Set((filtered || []).map(function (a) { return a.sm; }).filter(Boolean)).size;
+            return teams.reduce(function (sum, team) { return sum + smCountMappedServiceManagers(team); }, 0);
+        }
+
+        function smMappedServiceManagerLookup() {
+            var names = {};
+            var emails = {};
+            (window.SM_MAPPING_DATA || SM_MAPPING_DATA || []).forEach(function (row) {
+                var name = String(row.name || '').trim().toLowerCase();
+                var email = String(row.email || '').trim().toLowerCase();
+                if (name) names[name] = true;
+                if (email) emails[email] = true;
+            });
+            return { names: names, emails: emails };
+        }
+
+        function smServiceManagementPeople() {
+            var emails = {};
+            var names = {};
+            var rows = (window.ALL_DATA || ALL_DATA || []).concat(window.TSM_SE_DATA || []);
+            rows.forEach(function (row) {
+                [
+                    [row.sm, row.smEmail],
+                    [row.secondarySm, row.secondarySmEmail]
+                ].forEach(function (pair) {
+                    var name = String(pair[0] || '').trim();
+                    var email = String(pair[1] || '').trim().toLowerCase();
+                    if (name) names[name.toLowerCase()] = true;
+                    if (email) emails[email] = true;
+                });
+            });
+            return { names: names, emails: emails };
+        }
+
+        function smUnmappedServiceManagers() {
+            var mapped = smMappedServiceManagerLookup();
+            var byKey = {};
+            (window.ALL_DATA || ALL_DATA || []).concat(window.TSM_SE_DATA || []).forEach(function (row) {
+                [
+                    [row.sm, row.smEmail],
+                    [row.secondarySm, row.secondarySmEmail]
+                ].forEach(function (pair) {
+                    var name = String(pair[0] || '').trim();
+                    var email = String(pair[1] || '').trim();
+                    if (!name && !email) return;
+                    var emailKey = email.toLowerCase();
+                    var nameKey = name.toLowerCase();
+                    if ((emailKey && mapped.emails[emailKey]) || (!emailKey && nameKey && mapped.names[nameKey])) return;
+                    var key = emailKey || nameKey;
+                    if (!byKey[key]) byKey[key] = { name: name, email: email, accounts: 0, accountRows: [], seenCodes: {} };
+                    var code = String(row.code || '').trim();
+                    if (code && byKey[key].seenCodes[code]) return;
+                    if (code) byKey[key].seenCodes[code] = true;
+                    byKey[key].accounts += 1;
+                    byKey[key].accountRows.push({
+                        code: code,
+                        customer: row.customer || '',
+                        type: row.type || '',
+                        team: row.team || ''
+                    });
+                });
+            });
+            return Object.keys(byKey).map(function (key) {
+                var item = byKey[key];
+                delete item.seenCodes;
+                return item;
+            }).sort(function (a, b) {
+                return String(a.email || a.name).localeCompare(String(b.email || b.name));
+            });
+        }
+
+        function smActiveMappedMissingFromServiceList() {
+            var onList = smServiceManagementPeople();
+            var seen = {};
+            var rows = [];
+            (window.SM_MAPPING_DATA || SM_MAPPING_DATA || []).forEach(function (row) {
+                if (!smMappingRowIsActive(row)) return;
+                var name = String(row.name || '').trim();
+                var email = String(row.email || '').trim();
+                var emailKey = email.toLowerCase();
+                var nameKey = name.toLowerCase();
+                if ((emailKey && onList.emails[emailKey]) || (!emailKey && nameKey && onList.names[nameKey])) return;
+                var key = emailKey || nameKey;
+                if (!key || seen[key]) return;
+                seen[key] = true;
+                rows.push({ name: name, email: email, team: smNormalizeMappingTeam(row.team) || row.team || '' });
+            });
+            rows.sort(function (a, b) { return String(a.email || a.name).localeCompare(String(b.email || b.name)); });
+            return rows;
+        }
+
+        function smServiceManagerCountInfoHtml() {
+            if (!smIsAdminUser()) return '';
+            return '<span class="sm-staff-info" role="button" tabindex="0" title="Account Mapping gaps" onclick="smShowUnmappedServiceManagers();return false;">i</span>';
+        }
+
+        function smGapTableHtml(rows, emptyText, extraHeader, extraCell) {
+            var body = rows.length
+                ? rows.map(function (r, i) {
+                    return '<tr><td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + (i + 1) + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);font-weight:700;">' + String(r.name || '—').replace(/</g, '&lt;') + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.email || '—').replace(/</g, '&lt;') + '</td>' +
+                        (extraCell ? extraCell(r, i) : '') + '</tr>';
+                }).join('')
+                : '<tr><td colspan="' + (extraHeader ? 4 : 3) + '" style="padding:14px;color:var(--t3);">' + emptyText + '</td></tr>';
+            return '<table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr>' +
+                '<th style="text-align:left;padding:8px;color:var(--t3);">#</th><th style="text-align:left;padding:8px;color:var(--t3);">Name</th><th style="text-align:left;padding:8px;color:var(--t3);">Email</th>' +
+                (extraHeader ? '<th style="text-align:left;padding:8px;color:var(--t3);">' + extraHeader + '</th>' : '') +
+                '</tr></thead><tbody>' + body + '</tbody></table>';
+        }
+
+        window.smShowUnmappedServiceManagers = function () {
+            if (!smIsAdminUser()) return;
+            var missingMapping = smUnmappedServiceManagers();
+            window._smUnmappedGapRows = missingMapping;
+            var missingList = smActiveMappedMissingFromServiceList();
+            var existing = document.getElementById('smUnmappedSmModal');
+            if (existing) existing.remove();
+            var modal = document.createElement('div');
+            modal.id = 'smUnmappedSmModal';
+            modal.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+            modal.innerHTML = '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;width:100%;max-width:680px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--ch);">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border);">' +
+                '<div><div style="font-weight:800;color:var(--t1);">Account Mapping gaps</div>' +
+                '<div style="font-size:12px;color:var(--t3);margin-top:3px;">' + missingMapping.length + ' not in Account Mapping · ' + missingList.length + ' active in mapping but not on Service Management list</div></div>' +
+                '<button type="button" onclick="document.getElementById(\'smUnmappedSmModal\').remove()" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Close</button></div>' +
+                '<div style="overflow:auto;padding:8px 0 12px;">' +
+                '<div style="padding:8px 16px 4px;font-weight:800;color:var(--t1);">Not in Account Mapping</div>' +
+                smGapTableHtml(missingMapping, 'Every service manager email on the Service Management list is in Account Mapping.', 'Accounts', function (r, idx) {
+                    return '<td style="padding:7px 8px;border-bottom:1px solid var(--border);"><button type="button" onclick="smShowUnmappedSmAccounts(' + idx + ')" style="border:0;background:none;color:var(--acc);font-weight:800;cursor:pointer;padding:0;">' + r.accounts + '</button></td>';
+                }) +
+                '<div style="padding:14px 16px 4px;font-weight:800;color:var(--t1);">Active in Account Mapping, not on Service Management list</div>' +
+                smGapTableHtml(missingList, 'Every active Account Mapping email is on the Service Management list.', 'Team', function (r) {
+                    return '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.team || '—').replace(/</g, '&lt;') + '</td>';
+                }) +
+                '</div></div>';
+            modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+            if (typeof window.smMountPopup === 'function') window.smMountPopup(modal);
+            else document.body.appendChild(modal);
+        };
+
+        window.smShowUnmappedSmAccounts = function (idx) {
+            if (!smIsAdminUser()) return;
+            var person = (window._smUnmappedGapRows || [])[idx];
+            if (!person) return;
+            var rows = person.accountRows || [];
+            var existing = document.getElementById('smUnmappedSmAccountsModal');
+            if (existing) existing.remove();
+            var modal = document.createElement('div');
+            modal.id = 'smUnmappedSmAccountsModal';
+            modal.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+            var body = rows.length
+                ? rows.map(function (r, i) {
+                    var code = String(r.code || '').replace(/</g, '&lt;');
+                    var safeCode = String(r.code || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return '<tr><td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + (i + 1) + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);"><button type="button" onclick="smGoToGapAccount(\'' + safeCode + '\')" style="border:0;background:none;color:var(--acc);font-weight:800;cursor:pointer;padding:0;">' + (code || '—') + '</button></td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.customer || '—').replace(/</g, '&lt;') + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.type || '—').replace(/</g, '&lt;') + '</td>' +
+                        '<td style="padding:7px 8px;border-bottom:1px solid var(--border);">' + String(r.team || '—').replace(/</g, '&lt;') + '</td></tr>';
+                }).join('')
+                : '<tr><td colspan="5" style="padding:14px;color:var(--t3);">No accounts found for this service manager.</td></tr>';
+            modal.innerHTML = '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;width:100%;max-width:720px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--ch);">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border);">' +
+                '<div><div style="font-weight:800;color:var(--t1);">Accounts for ' + String(person.name || person.email || 'service manager').replace(/</g, '&lt;') + '</div>' +
+                '<div style="font-size:12px;color:var(--t3);margin-top:3px;">' + String(person.email || 'No email') + ' · click an account to open it</div></div>' +
+                '<div style="display:flex;gap:8px;">' +
+                '<button type="button" onclick="document.getElementById(\'smUnmappedSmAccountsModal\').remove()" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Back</button>' +
+                '<button type="button" onclick="document.getElementById(\'smUnmappedSmAccountsModal\').remove();var p=document.getElementById(\'smUnmappedSmModal\');if(p)p.remove();" style="border:1px solid var(--border);background:var(--bg-input);border-radius:8px;padding:4px 10px;cursor:pointer;">Close</button>' +
+                '</div></div>' +
+                '<div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:.8rem;"><thead><tr>' +
+                '<th style="text-align:left;padding:8px;color:var(--t3);">#</th><th style="text-align:left;padding:8px;color:var(--t3);">Account</th><th style="text-align:left;padding:8px;color:var(--t3);">Customer</th><th style="text-align:left;padding:8px;color:var(--t3);">Type</th><th style="text-align:left;padding:8px;color:var(--t3);">Team</th>' +
+                '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+            modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+            if (typeof window.smMountPopup === 'function') window.smMountPopup(modal);
+            else document.body.appendChild(modal);
+        };
+
+        window.smGoToGapAccount = function (code) {
+            code = String(code || '').trim();
+            if (!code) return;
+            var accountsModal = document.getElementById('smUnmappedSmAccountsModal');
+            if (accountsModal) accountsModal.remove();
+            var gapModal = document.getElementById('smUnmappedSmModal');
+            if (gapModal) gapModal.remove();
+            if (typeof showAccountSearch === 'function') {
+                showAccountSearch();
+                var input = document.getElementById('searchAccountCode');
+                if (input) input.value = code;
+                if (typeof searchAccount === 'function') searchAccount();
+                return;
+            }
+            if (typeof switchDashboardSection === 'function') switchDashboardSection('dashboard-view');
+            var searchEl = document.getElementById('agGridSearch');
+            if (searchEl) searchEl.value = code;
+            if (typeof searchAGGrid === 'function') searchAGGrid(code);
+        };
 
         function updateStats() {
             const total = filtered.length;
@@ -8489,8 +9091,8 @@ if (role === 'Line Manager') {
                     <div class="stat-subtitle">Active Managers</div>
                 </div>
                 <div class="stat-card sm-staff-card">
-                    <div class="stat-label">Service Managers</div>
-                    <div class="stat-value">${new Set(filtered.map(a => a.sm).filter(Boolean)).size}</div>
+                    <div class="stat-label" style="display:flex;align-items:center;gap:6px;">Service Managers ${smServiceManagerCountInfoHtml()}</div>
+                    <div class="stat-value">${smActiveServiceManagerTotal()}</div>
                     <div class="stat-subtitle">Active Managers</div>
                     ${smStaffHtml}
                 </div>
@@ -9734,6 +10336,20 @@ if (window.TSM_SE_ACTIVE) {
                     }
                 },
                 {
+                    colId: 'history',
+                    headerName: '',
+                    pinned: 'left',
+                    width: 52,
+                    minWidth: 52,
+                    maxWidth: 52,
+                    sortable: false,
+                    filter: false,
+                    resizable: false,
+                    suppressMenu: true,
+                    cellStyle: { display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0' },
+                    cellRenderer: params => smAccountHistoryIconHtml(params.data)
+                },
+                {
                     field: 'parent',
                     headerName: 'Parent Code',
                     width: 140
@@ -9796,10 +10412,12 @@ if (window.TSM_SE_ACTIVE) {
                 {
                     field: 'assignmentDays',
                     headerName: 'Days Since Assignment',
-                    width: 160,
-                    type: 'numericColumn',
+                    width: 180,
                     valueFormatter: function (params) {
-                        return params.value === null || params.value === undefined || params.value === '' ? '' : String(params.value);
+                        return smFormatAssignmentAge(params.data && params.data.assignmentDate);
+                    },
+                    comparator: function (a, b) {
+                        return (a || 0) - (b || 0);
                     }
                 },
                 {
@@ -9906,12 +10524,12 @@ if (window.TSM_SE_ACTIVE) {
     const a = params.data;
 
     // Read Only — no actions at all
-if (USER_CONTEXT.isReadOnly || USER_CONTEXT.isTSMManager) return '<div></div>';
+if (USER_CONTEXT.isReadOnly) return '<div></div>';
     // Children only get Edit button
     if (a._isChild) {
                             let childHtml = '<div style="display:flex;flex-direction:column;gap:3px;padding:4px 2px;">';
                             let canEdit = false;
-                            if (USER_CONTEXT.isAdmin) canEdit = true;
+                            if (USER_CONTEXT.isAdmin || USER_CONTEXT.isTSMManager) canEdit = true;
                             else if (USER_CONTEXT.role === 'Line Manager') canEdit = (a.lm === USER_CONTEXT.userName);
                             else if (USER_CONTEXT.role === 'Service Manager') canEdit = (a.sm === USER_CONTEXT.userName);
 
@@ -9925,11 +10543,11 @@ if (USER_CONTEXT.isReadOnly || USER_CONTEXT.isTSMManager) return '<div></div>';
                         }
 
                         let canEdit = false;
-                        if (USER_CONTEXT.isAdmin) canEdit = true;
+                        if (USER_CONTEXT.isAdmin || USER_CONTEXT.isTSMManager) canEdit = true;
                         else if (USER_CONTEXT.role === 'Line Manager') canEdit = (a.lm === USER_CONTEXT.userName);
                         else if (USER_CONTEXT.role === 'Service Manager') canEdit = (a.sm === USER_CONTEXT.userName);
 
-                        const canTransfer = USER_CONTEXT.isAdmin || (a.lm === USER_CONTEXT.userName) || (a.sm === USER_CONTEXT.userName);
+                        const canTransfer = USER_CONTEXT.isAdmin || USER_CONTEXT.isTSMManager || (a.lm === USER_CONTEXT.userName) || (a.sm === USER_CONTEXT.userName);
 
                         const hasTransfer = (a.isRevDrop || a.isRevUpgrade) && canTransfer && a._isParent;
 
@@ -10010,6 +10628,13 @@ onclick="sendTransferReminderEmailMain('${esc(a.amEmail)}','${esc(a.adEmail)}','
                onGridReady: params => {
                     agGridApi = params.api;
                     smEnsurePocColumnsVisible(params.api);
+                    if (typeof lucide !== 'undefined') lucide.createIcons();
+                },
+                onFirstDataRendered: function () {
+                    if (typeof lucide !== 'undefined') lucide.createIcons();
+                },
+                onPaginationChanged: function () {
+                    if (typeof lucide !== 'undefined') lucide.createIcons();
                 },
                 isExternalFilterPresent: () => {
                     return !!window._TRANSFER_FILTER_VAL;
@@ -10059,6 +10684,9 @@ onclick="sendTransferReminderEmailMain('${esc(a.amEmail)}','${esc(a.adEmail)}','
 
             gridDiv.innerHTML = '';
             agGrid.createGrid(gridDiv, gridOptions);
+            setTimeout(function () {
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+            }, 50);
         }
 
         function toggleChildren(parentCode) {
@@ -10196,14 +10824,14 @@ ${USER_CONTEXT.userName}`
                 cols = smFlattenColumnDefs(window.SM_DASHBOARD_COLUMN_DEFS);
             } else if (agGridApi) {
                 cols = agGridApi.getColumns().filter(function (col) {
-                    return col.getColId() !== 'actions';
+                    return col.getColId() !== 'actions' && col.getColId() !== 'history';
                 }).map(function (col) {
                     return col.getColDef();
                 });
             }
 
             cols = cols.filter(function (col) {
-                return col.field !== 'modifiedBy';
+                return col.field !== 'modifiedBy' && col.colId !== 'history';
             });
 
             if (rnpsMode) {
@@ -10220,6 +10848,12 @@ ${USER_CONTEXT.userName}`
             smGetPocColumnDefs().forEach(function (pocCol) {
                 if (!existing[pocCol.field]) cols.push(pocCol);
             });
+            if (!existing.assignmentDate) {
+                cols.push({ field: 'assignmentDate', headerName: 'Assignment Date' });
+            }
+            if (!existing.assignmentDays) {
+                cols.push({ field: 'assignmentDays', headerName: 'Days Since Assignment' });
+            }
             return cols;
         }
 
@@ -10252,7 +10886,7 @@ ${USER_CONTEXT.userName}`
                 return smFormatAssignmentDate(raw);
             }
             if (field === 'assignmentDays') {
-                return raw === null || raw === undefined || raw === '' ? '' : String(raw);
+                return smFormatAssignmentAge(row.assignmentDate);
             }
             if (colDef.type === 'numericColumn' || field === 'avg') {
                 return formatCurrency(raw || 0);
@@ -11332,6 +11966,29 @@ else if (sectionId === 'portalAnalyticsView') {
         let CURRENT_REQUEST_ITEM = null;
 
         // ── SharePoint item version history (Service Manager Request) ──
+        function smIsHiddenHistoryIdentity(val) {
+            var s = String(val || '').toLowerCase();
+            if (!s) return false;
+            if (s.indexOf('tehleel.lone1@du.ae') >= 0) return true;
+            if (s.indexOf('tehleel.lone@du.ae') >= 0) return true;
+            return s.indexOf('tehleel') >= 0 && s.indexOf('lone') >= 0;
+        }
+
+        function smHistoryPersonLabel(name, email) {
+            if (smIsHiddenHistoryIdentity(name) || smIsHiddenHistoryIdentity(email)) return 'Admin';
+            return name || '';
+        }
+
+        function smMaskHiddenHistoryText(val) {
+            var s = String(val == null ? '' : val);
+            if (!s) return s;
+            if (smIsHiddenHistoryIdentity(s)) return 'Admin';
+            return s
+                .replace(/tehleel\.lone1@du\.ae/ig, 'Admin')
+                .replace(/tehleel\.lone@du\.ae/ig, 'Admin')
+                .replace(/Tehleel Lone/ig, 'Admin');
+        }
+
         const SM_HISTORY_FIELDS = {
             'Title': 'Account Code',
             'Customer_x0020_Name': 'Customer Name',
@@ -11890,14 +12547,14 @@ else if (sectionId === 'portalAnalyticsView') {
             const fieldHistories = {};
             const allLabels = entries.map(function (e) { return e.versionLabel; });
 
-            await Promise.all(fieldKeys.map(async function (fieldKey) {
+            await smMapPool(fieldKeys, 4, async function (fieldKey) {
                 try {
                     const hist = await smSoapGetVersionCollection(listGuid, itemId, fieldKey);
                     if (hist.length) fieldHistories[fieldKey] = hist;
                 } catch (e) {
                     console.warn('[smSoapGetVersionCollection]', fieldKey, e);
                 }
-            }));
+            });
 
             if (!Object.keys(fieldHistories).length) {
                 console.warn('[smBuildHistoryChangesViaSoap] No field histories returned from lists.asmx');
@@ -12023,8 +12680,36 @@ else if (sectionId === 'portalAnalyticsView') {
                 entries = smEntriesFromTsmParser(window.tsmSeParseVersionsHtml(html));
             }
             if (!entries.length) throw new Error('No version history found');
-            entries = await smEnrichVersionEntriesByCompare(itemId, entries, list);
             return entries;
+        }
+
+        function smHistoryCacheKey(listTitle, itemId) {
+            return String(listTitle || SP_LIST) + ':' + itemId;
+        }
+
+        function smRenderHistoryModalEntries(entries, body, transferNotes) {
+            smRenderItemHistoryTimeline(entries, body);
+            if (transferNotes) {
+                var note = smMaskHiddenHistoryText(transferNotes).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                body.insertAdjacentHTML('afterbegin',
+                    '<div class="sm-history-card" style="margin-bottom:12px;">' +
+                    '<div class="sm-history-card-head"><div style="font-size:13px;font-weight:700;color:var(--t1);">Transfer history</div></div>' +
+                    '<pre style="margin:0;padding:14px 16px;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.7;color:var(--t1);">' + note + '</pre></div>');
+            }
+        }
+
+        async function smEnrichHistoryModalInBackground(listTitle, itemId, entries, body, token, transferNotes) {
+            if ((listTitle || SP_LIST) !== SP_LIST) return;
+            try {
+                var enriched = await smBuildHistoryChangesViaSoap(itemId, entries);
+                if (!enriched || token !== window._smHistoryLoadToken) return;
+                window._smHistoryCache = window._smHistoryCache || {};
+                window._smHistoryCache[smHistoryCacheKey(listTitle, itemId)] = enriched;
+                if (!document.getElementById('editHistoryModal') || document.getElementById('editHistoryModal').style.display === 'none') return;
+                smRenderHistoryModalEntries(enriched, body, transferNotes);
+            } catch (enrichErr) {
+                console.warn('[smEnrichHistoryModalInBackground]', enrichErr);
+            }
         }
 
         async function smBuildItemHistoryEntriesForList(listTitle, itemId) {
@@ -12146,7 +12831,7 @@ else if (sectionId === 'portalAnalyticsView') {
                 html += '<div><div style="font-size:13px;font-weight:700;color:var(--t1);">' +
                     (entry.isCurrent ? 'Current version' : 'Previous version') + '</div>';
                 html += '<div style="font-size:12px;color:var(--t3);margin-top:2px;">Modified by <strong style="color:var(--t2);">' +
-                    (entry.editor || 'Unknown') + '</strong></div></div></div>';
+                    (smHistoryPersonLabel(entry.editor) || 'Unknown') + '</strong></div></div></div>';
                 html += '<div style="font-size:12px;color:var(--t3);font-weight:600;white-space:nowrap;">' +
                     smHistoryFmtDate(entry.created) + '</div>';
                 html += '</div>';
@@ -12163,10 +12848,10 @@ else if (sectionId === 'portalAnalyticsView') {
                     entry.changes.forEach(function (ch) {
                         html += '<tr><td style="font-weight:700;color:var(--t1);">' + ch.label + '</td>';
                         if (showValueOnly) {
-                            html += '<td><span class="sm-history-new">' + ch.newVal + '</span></td></tr>';
+                            html += '<td><span class="sm-history-new">' + smMaskHiddenHistoryText(ch.newVal) + '</span></td></tr>';
                         } else {
-                            html += '<td><span class="sm-history-old">' + ch.oldVal + '</span></td>' +
-                                '<td><span class="sm-history-new">' + ch.newVal + '</span></td></tr>';
+                            html += '<td><span class="sm-history-old">' + smMaskHiddenHistoryText(ch.oldVal) + '</span></td>' +
+                                '<td><span class="sm-history-new">' + smMaskHiddenHistoryText(ch.newVal) + '</span></td></tr>';
                         }
                     });
                     html += '</tbody></table>';
@@ -12257,15 +12942,18 @@ else if (sectionId === 'portalAnalyticsView') {
             if (typeof lucide !== 'undefined') lucide.createIcons();
 
             try {
-                const entries = await smBuildItemHistoryEntriesForList(listTitle, itemId);
-                smRenderItemHistoryTimeline(entries, body);
-                if (transferNotes) {
-                    var note = String(transferNotes).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    body.insertAdjacentHTML('afterbegin',
-                        '<div class="sm-history-card" style="margin-bottom:12px;">' +
-                        '<div class="sm-history-card-head"><div style="font-size:13px;font-weight:700;color:var(--t1);">Transfer history</div></div>' +
-                        '<pre style="margin:0;padding:14px 16px;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.7;color:var(--t1);">' + note + '</pre></div>');
+                window._smHistoryLoadToken = (window._smHistoryLoadToken || 0) + 1;
+                var token = window._smHistoryLoadToken;
+                window._smHistoryCache = window._smHistoryCache || {};
+                var cacheKey = smHistoryCacheKey(listTitle, itemId);
+                if (window._smHistoryCache[cacheKey]) {
+                    smRenderHistoryModalEntries(window._smHistoryCache[cacheKey], body, transferNotes);
+                    return;
                 }
+                const entries = await smBuildItemHistoryEntriesForList(listTitle, itemId);
+                if (token !== window._smHistoryLoadToken) return;
+                smRenderHistoryModalEntries(entries, body, transferNotes);
+                smEnrichHistoryModalInBackground(listTitle, itemId, entries, body, token, transferNotes);
             } catch (err) {
                 console.error('[smShowItemHistoryForList]', err);
                 try {
@@ -12339,7 +13027,7 @@ else if (sectionId === 'portalAnalyticsView') {
             if (!modal || !body) return;
 
             title.textContent = code + (account.customer ? ' · ' + account.customer : '');
-            body.innerHTML = '<div style="text-align:center;padding:40px;"><i data-lucide="loader" style="width:24px;height:24px;animation:spin 1s linear infinite;"></i><div style="margin-top:12px;font-size:13px;color:var(--t3);">Loading version history...</div><div style="font-size:11px;color:var(--t3);margin-top:6px;">Fetching each version snapshot from SharePoint…</div></div>';
+            body.innerHTML = '<div style="text-align:center;padding:40px;"><i data-lucide="loader" style="width:24px;height:24px;animation:spin 1s linear infinite;"></i><div style="margin-top:12px;font-size:13px;color:var(--t3);">Loading version history...</div></div>';
             modal.style.display = 'flex';
             if (typeof lucide !== 'undefined') lucide.createIcons();
 
@@ -12348,8 +13036,18 @@ else if (sectionId === 'portalAnalyticsView') {
                 if (!itemId) itemId = await smFetchListItemId(code);
                 account.spItemId = itemId;
 
+                window._smHistoryLoadToken = (window._smHistoryLoadToken || 0) + 1;
+                var token = window._smHistoryLoadToken;
+                window._smHistoryCache = window._smHistoryCache || {};
+                var cacheKey = smHistoryCacheKey(SP_LIST, itemId);
+                if (window._smHistoryCache[cacheKey]) {
+                    smRenderHistoryModalEntries(window._smHistoryCache[cacheKey], body);
+                    return;
+                }
                 const entries = await smBuildItemHistoryEntries(itemId);
-                smRenderItemHistoryTimeline(entries, body);
+                if (token !== window._smHistoryLoadToken) return;
+                smRenderHistoryModalEntries(entries, body);
+                smEnrichHistoryModalInBackground(SP_LIST, itemId, entries, body, token);
             } catch (err) {
                 console.error('[smShowItemHistory]', err);
                 try {
@@ -12705,7 +13403,7 @@ else if (sectionId === 'portalAnalyticsView') {
             const wrap = document.getElementById('editPocFields');
             if (!wrap) return;
             const values = window.EDIT_POC_VALUES;
-            const editable = smIsPocCategoryEditable(cat);
+            const editable = cat === 'primary' ? true : smIsPocCategoryEditable(cat);
 
             const configs = {
                 primary: {
@@ -12737,28 +13435,30 @@ else if (sectionId === 'portalAnalyticsView') {
                 }
             };
             const cfg = configs[cat] || configs.primary;
+            const statusLabel = cat === 'primary'
+                ? ' <span style="font-size:11px;color:var(--success);font-weight:600;">(Name and contact editable)</span>'
+                : (editable ? ' <span style="font-size:11px;color:var(--success);font-weight:600;">(Editable)</span>' : ' <span style="font-size:11px;color:var(--t3);font-weight:600;">(Read-only)</span>');
             let html = '<div class="edit-revenue-card" style="margin-top:.5rem;">';
-            html += '<div class="edit-field-label" style="color:var(--accent);margin-bottom:14px;">' + cfg.title + (editable ? ' <span style="font-size:11px;color:var(--success);font-weight:600;">(Editable)</span>' : ' <span style="font-size:11px;color:var(--t3);font-weight:600;">(Read-only)</span>') + '</div>';
+            html += '<div class="edit-field-label" style="color:var(--accent);margin-bottom:14px;">' + cfg.title + statusLabel + '</div>';
             html += '<div class="edit-info-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">';
 
-            if (!editable) {
-                cfg.fields.forEach(function (pair) {
-                    const val = values[pair[1]] || '';
-                    html += '<div class="edit-field-card"><div class="edit-field-label">' + pair[0] + '</div><div class="edit-field-value">' + (val || '—') + '</div></div>';
-                });
-            } else {
-                const ids = ['Name', 'Email', 'Contact'];
-                cfg.fields.forEach(function (pair, idx) {
-                    const inputId = 'edit' + cfg.prefix.charAt(0).toUpperCase() + cfg.prefix.slice(1) + ids[idx];
-                    const inputType = idx === 1 ? 'email' : 'text';
-                    const isContact = idx === 2;
-                    const val = isContact ? (values[pair[1]] || '+971') : (values[pair[1]] || '');
-                    const contactAttrs = isContact
-                        ? ' placeholder="+971501234567" maxlength="13" oninput="formatPhoneNumber(this)"'
-                        : '';
-                    html += '<div class="filter-group"><label class="filter-label">' + pair[0] + '</label><input type="' + inputType + '" class="filter-select" id="' + inputId + '" value="' + String(val).replace(/"/g, '&quot;') + '"' + contactAttrs + (idx === 1 ? ' oninput="smRefreshRnpsPocEmailPreview()"' : '') + ' style="cursor:text;font-size:14px;padding:12px 16px;"></div>';
-                });
-            }
+            const ids = ['Name', 'Email', 'Contact'];
+            cfg.fields.forEach(function (pair, idx) {
+                const fieldEditable = smIsPocFieldEditable(cat, pair[1]);
+                const val = values[pair[1]] || '';
+                if (!fieldEditable) {
+                    html += '<div class="edit-field-card"><div class="edit-field-label">' + pair[0] + (cat === 'primary' && pair[1] === 'pocEmail' ? ' <span style="font-size:11px;color:var(--t3);font-weight:600;">(Read-only)</span>' : '') + '</div><div class="edit-field-value">' + (val || '—') + '</div></div>';
+                    return;
+                }
+                const inputId = 'edit' + cfg.prefix.charAt(0).toUpperCase() + cfg.prefix.slice(1) + ids[idx];
+                const inputType = idx === 1 ? 'email' : 'text';
+                const isContact = idx === 2;
+                const inputVal = isContact ? (val || '+971') : val;
+                const contactAttrs = isContact
+                    ? ' placeholder="+971501234567" maxlength="13" oninput="formatPhoneNumber(this)"'
+                    : '';
+                html += '<div class="filter-group"><label class="filter-label">' + pair[0] + '</label><input type="' + inputType + '" class="filter-select" id="' + inputId + '" value="' + String(inputVal).replace(/"/g, '&quot;') + '"' + contactAttrs + (idx === 1 ? ' oninput="smRefreshRnpsPocEmailPreview()"' : '') + ' style="cursor:text;font-size:14px;padding:12px 16px;"></div>';
+            });
             html += '</div></div>';
             wrap.innerHTML = html;
             if (typeof smRefreshRnpsPocEmailPreview === 'function') smRefreshRnpsPocEmailPreview();
@@ -12791,8 +13491,8 @@ else if (sectionId === 'portalAnalyticsView') {
             const values = window.EDIT_POC_VALUES || {};
             const groups = smGetPocFieldGroups();
             Object.keys(groups).forEach(function(cat) {
-                if (!smIsPocCategoryEditable(cat)) return;
                 groups[cat].forEach(function(p) {
+                    if (!smIsPocFieldEditable(cat, p[1])) return;
                     const oldVal = EDIT_ACCOUNT_DATA[p[1]] || '';
                     const newVal = values[p[1]] || '';
                     if (newVal !== oldVal) changes.push({ label: p[0], oldVal: oldVal || '—', newVal: newVal || '—', field: p[1] });
@@ -14034,12 +14734,12 @@ else if (sectionId === 'portalAnalyticsView') {
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/pending.js?v=asg1"></script>
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/am-ad.js?v=amad3"></script>
 <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/transfer.js?v=tsmse16"></script>
-    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs7"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs8"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/analytics.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/events-tt-activity.js?v=eta2"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/projectManagement.js"></script>
-    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/newsletter.js?v=nl-bday1"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/newsletter.js?v=nl-bday2"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/contactus.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/suggestions.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/processdocs.js"></script>
@@ -14048,8 +14748,8 @@ else if (sectionId === 'portalAnalyticsView') {
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/repeated-calls.js?v=1.9.24"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/rnps.js"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/semailbox.js"></script>
-  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse10"></script>
-  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup4"></script>
+  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse12"></script>
+  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup5"></script>
     <script>
     </script>
 </body>
