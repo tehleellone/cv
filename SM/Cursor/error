@@ -1,0 +1,10 @@
+{
+    "error": {
+        "code": "-1, Microsoft.SharePoint.SPException",
+        "message": {
+            "lang": "en-US",
+            "value": "The query to field 'Line_x0020_Manager' is not valid. The $select query string must specify the target fields and the $expand query string must contains Line_x0020_Manager."
+        }
+    }
+}
+
