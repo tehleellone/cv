@@ -1,6 +1,6 @@
 // ============================================================
 // SM-UPLOAD.JS — Service Manager Request bulk upload
-// Excel → preview → full-list backup → MERGE / POST
+// Revenue Excel (Year Month + Customer Lvl 1) → preview → backup → MERGE / POST
 // ============================================================
 (function () {
     'use strict';
@@ -9,7 +9,6 @@
     var SP_LIST = 'Service Manager Request';
     var LIST_ITEM_TYPE = 'SP.Data.Service_x0020_Manager_x0020_RequestListItem';
     var ADMIN_EMAILS = ['ubaid.mir@du.ae', 'tehleel.lone@du.ae'];
-    var PERSON_EXPAND = 'Line_x0020_Manager,Service_x0020_Manager,Secondary_x0020_Service_x0020_Ma,Account_x0020_Manager,Account_x0020_Director';
 
     var READ_ONLY_ON_MERGE = {
         ID: true, Id: true, GUID: true, Created: true, Modified: true,
@@ -43,46 +42,21 @@
         return fields;
     })();
 
-    var SP_TO_INTERNAL = {
-        Title: 'code',
-        Parent_x0020_Code: 'parent',
-        Customer_x0020_Name: 'customer',
-        Team: 'team',
-        Request_x0020_Status: 'requestStatus',
-        Request_x0020_Type: 'requestType',
-        Segment: 'segment'
-    };
-    SM_MONTH_FIELDS.forEach(function (f) {
-        var key = f.replace(/_x002d_/g, '').toLowerCase();
-        SP_TO_INTERNAL[f] = key;
-    });
-
     var COL_MAP = {
-        code: ['title', 'account code', 'accountcode', 'customerlvl1', 'customer level 1', 'customer lvl 1'],
-        parent: ['parentcode', 'parent code', 'parent_x0020_code'],
-        customer: ['customername', 'customer name', 'customer_x0020_name', 'customer'],
-        yearMonth: ['yearmonth', 'year month', 'yyyymm'],
-        revenue: ['billedrevenue', 'billed revenue', 'revenue'],
-        am: ['accountmanager', 'account manager', 'account_x0020_manager'],
-        ad: ['accountdirector', 'account director', 'account_x0020_director'],
-        sm: ['servicemanager', 'service manager', 'service_x0020_manager'],
-        lm: ['linemanager', 'line manager', 'line_x0020_manager'],
-        team: ['team'],
-        segment: ['segment']
+        code: ['title', 'account code', 'accountcode', 'account_code', 'code', 'customerlvl1', 'customerlevel1', 'customer lvl 1', 'customer level 1'],
+        customer: ['customername', 'customer_name', 'customer name', 'customer', 'name', 'column1'],
+        yearMonth: ['yearmonth', 'year month', 'year_month', 'yyyymm'],
+        revenue: ['billedrevenue', 'billed revenue', 'revenue', 'billed_revenue'],
+        am: ['accountmanager', 'account manager', 'account_manager', 'am'],
+        ad: ['accountdirector', 'account director', 'account_director', 'ad'],
+        channel: ['enterprisechannel', 'enterprise channel'],
+        zone: ['enterprisechannelzone', 'enterprise channel zone'],
+        launch: ['launchcategory', 'launch category'],
+        payment: ['enterprisepaymentresptypegroup', 'enterprise payment resp type(group)', 'enterprise payment resp type group', 'enterprise payment resp type']
     };
-    ['25', '26', '27'].forEach(function (yr) {
-        ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].forEach(function (mn) {
-            var key = mn + yr;
-            var cap = mn.charAt(0).toUpperCase() + mn.slice(1);
-            COL_MAP[key] = [
-                mn + '_' + yr, mn + '-' + yr, cap + '_' + yr, cap + '-' + yr,
-                cap + '_x002d_' + yr, mn + '_x002d_' + yr
-            ];
-        });
-    });
 
     function normaliseHeader(h) {
-        return (h || '').toString().trim().toLowerCase().replace(/[_\-\s]+/g, '').replace(/x002d/g, '');
+        return (h || '').toString().trim().toLowerCase().replace(/[_\-\s()]+/g, '').replace(/x002d/g, '');
     }
 
     function smUploadCanonicalCode(code) {
@@ -98,12 +72,7 @@
         var map = {};
         headers.forEach(function (h, i) {
             var raw = (h || '').toString().trim();
-            if (!raw) { map[i] = '__skip__'; return; }
-            if (SP_TO_INTERNAL[raw]) {
-                map[i] = SP_TO_INTERNAL[raw];
-                return;
-            }
-            var norm = normaliseHeader(raw);
+            var norm = normaliseHeader(h);
             var matched = false;
             for (var field in COL_MAP) {
                 var aliases = COL_MAP[field];
@@ -116,8 +85,18 @@
                 }
                 if (matched) break;
             }
-            if (!matched) map[i] = '__extra__' + raw;
+            if (!matched) map[i] = raw ? ('__extra__' + raw) : '__skip__';
         });
+        var codeIdx = -1;
+        var hasCustomer = false;
+        Object.keys(map).forEach(function (k) {
+            if (map[k] === 'code') codeIdx = parseInt(k, 10);
+            if (map[k] === 'customer') hasCustomer = true;
+        });
+        if (!hasCustomer && codeIdx >= 0) {
+            var next = codeIdx + 1;
+            if (map[next] === '__skip__' || map[next] == null) map[next] = 'customer';
+        }
         return map;
     }
 
@@ -125,19 +104,18 @@
         for (var r = 0; r < Math.min(raw.length, 20); r++) {
             var row = raw[r];
             if (!row || !row.length) continue;
-            var headers = row.map(function (h) { return (h || '').toString(); });
-            var map = buildHeaderMap(headers);
+            var map = buildHeaderMap(row.map(function (h) { return (h || '').toString(); }));
             var hasCode = false;
-            var internalCount = 0;
+            var hasYearMonth = false;
+            var hasRevenue = false;
             for (var k in map) {
                 if (map[k] === 'code') hasCode = true;
-                if (String(map[k]).indexOf('__extra__') === 0) internalCount++;
+                if (map[k] === 'yearMonth') hasYearMonth = true;
+                if (map[k] === 'revenue') hasRevenue = true;
             }
-            var hasIdCol = headers.some(function (h) { return String(h || '').trim() === 'ID'; });
-            if (hasCode && hasIdCol && internalCount >= 8) return { idx: r, mode: 'backup' };
-            if (hasCode) return { idx: r, mode: 'upload' };
+            if (hasCode && hasYearMonth && hasRevenue) return r;
         }
-        return { idx: 0, mode: 'upload' };
+        return -1;
     }
 
     function yearMonthToRowKey(ym) {
@@ -162,6 +140,10 @@
         return key.charAt(0).toUpperCase() + key.slice(1, 3) + '-' + key.slice(3);
     }
 
+    function smIsListMonthKey(key) {
+        return SM_MONTH_FIELDS.indexOf(monthKeyToSpField(key)) >= 0;
+    }
+
     function serializeCellValue(v) {
         if (v == null || v === '') return '';
         if (typeof v === 'object') {
@@ -184,6 +166,28 @@
         if (!v) return '';
         if (typeof v === 'string') return v.trim();
         return (v.Title || v.LookupValue || '').trim();
+    }
+
+    function smEscape(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function smFmtMoney(v) {
+        var n = Number(v);
+        if (!isFinite(n)) return smEscape(v);
+        return n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    }
+
+    function smJoinUnique(list) {
+        var seen = {};
+        var out = [];
+        (list || []).forEach(function (v) {
+            var s = String(v || '').trim();
+            if (!s || seen[s]) return;
+            seen[s] = true;
+            out.push(s);
+        });
+        return out.join(', ');
     }
 
     async function getDigest() {
@@ -281,80 +285,62 @@
         return names;
     }
 
-    async function smFetchAllListItems(onProgress) {
+    async function smFetchPagedItems(query, onProgress) {
         var list = SP_LIST.replace(/'/g, "''");
+        var byId = {};
+        var url = SP_URL + "/_api/web/lists/getbytitle('" + list + "')/items?" + query;
+        while (url) {
+            var res = await fetch(url, { headers: { Accept: 'application/json;odata=verbose' }, credentials: 'include' });
+            if (!res.ok) {
+                var errText = '';
+                try { errText = await res.text(); } catch (e) {}
+                var spMsg = '';
+                try { spMsg = JSON.parse(errText).error.message.value; } catch (e2) {}
+                throw new Error(spMsg || ('Failed to load list items (' + res.status + ')'));
+            }
+            var data = await res.json();
+            (data.d.results || []).forEach(function (item) {
+                var id = item.ID || item.Id;
+                byId[id] = Object.assign(byId[id] || {}, item);
+            });
+            if (onProgress) onProgress(Object.keys(byId).length);
+            url = (data.d && data.d.__next) || null;
+        }
+        return Object.keys(byId).map(function (id) { return byId[id]; });
+    }
+
+    async function smFetchAllListItems(onProgress) {
         var fields = window._smUploadFields || await smFetchListFields();
         window._smUploadFields = fields;
         var byId = {};
         var queries = smBuildListItemsQueries(fields);
         for (var q = 0; q < queries.length; q++) {
-            var url = SP_URL + "/_api/web/lists/getbytitle('" + list + "')/items?" + queries[q];
-            while (url) {
-                var res = await fetch(url, { headers: { Accept: 'application/json;odata=verbose' }, credentials: 'include' });
-                if (!res.ok) {
-                    var errText = '';
-                    try { errText = await res.text(); } catch (e) {}
-                    var spMsg = '';
-                    try { spMsg = JSON.parse(errText).error.message.value; } catch (e2) {}
-                    throw new Error(spMsg || ('Failed to load list items (' + res.status + ')'));
-                }
-                var data = await res.json();
-                (data.d.results || []).forEach(function (item) {
-                    var id = item.ID || item.Id;
-                    byId[id] = Object.assign(byId[id] || {}, item);
-                });
-                if (onProgress) onProgress(Object.keys(byId).length);
-                url = (data.d && data.d.__next) || null;
-            }
+            var chunk = await smFetchPagedItems(queries[q], onProgress);
+            chunk.forEach(function (item) {
+                var id = item.ID || item.Id;
+                byId[id] = Object.assign(byId[id] || {}, item);
+            });
         }
         return Object.keys(byId).map(function (id) { return byId[id]; });
+    }
+
+    async function smFetchRevenueListItems(onProgress) {
+        var select = ['ID', 'Title', 'Customer_x0020_Name',
+            'Account_x0020_Manager/Id', 'Account_x0020_Manager/Title', 'Account_x0020_Manager/EMail',
+            'Account_x0020_Director/Id', 'Account_x0020_Director/Title', 'Account_x0020_Director/EMail'
+        ].concat(SM_MONTH_FIELDS);
+        var query = '$select=' + select.join(',') +
+            '&$expand=Account_x0020_Manager,Account_x0020_Director&$top=5000';
+        return smFetchPagedItems(query, onProgress);
     }
 
     function smItemToBackupRow(item, fieldNames) {
         var row = {};
         fieldNames.forEach(function (fn) {
-            var v = item[fn];
-            row[fn] = serializeCellValue(v);
+            row[fn] = serializeCellValue(item[fn]);
         });
         return row;
     }
-
-    function smUploadTemplateMonthHeaders() {
-        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        var labels = ['Oct-25', 'Nov-25', 'Dec-25'];
-        months.forEach(function (m) { labels.push(m + '-26'); });
-        months.forEach(function (m) { labels.push(m + '-27'); });
-        return labels;
-    }
-
-    var SM_UPLOAD_ACCOUNT_HEADERS = [
-        'Account Code', 'Parent Code', 'Customer Name', 'Team',
-        'Line Manager', 'Service Manager', 'Account Manager', 'Account Director', 'Segment'
-    ].concat(smUploadTemplateMonthHeaders());
-
-    var SM_UPLOAD_REVENUE_HEADERS = [
-        'Account Code', 'Year Month', 'Billed Revenue', 'Customer Name', 'Account Manager', 'Account Director'
-    ];
-
-    /** Single upload template — one row per account, all columns in row 1. */
-    window.smDownloadSmUploadTemplate = function () {
-        if (typeof XLSX === 'undefined') {
-            smSetMsg('Excel library not loaded. Refresh the page.', '#ef4444');
-            return;
-        }
-        var headers = SM_UPLOAD_ACCOUNT_HEADERS;
-        var aoa = [headers];
-        for (var i = 0; i < 200; i++) {
-            aoa.push(headers.map(function () { return ''; }));
-        }
-        var ws = XLSX.utils.aoa_to_sheet(aoa);
-        ws['!cols'] = headers.map(function (h) {
-            return { wch: Math.min(28, Math.max(12, String(h).length + 2)) };
-        });
-        var wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Service Manager Request');
-        XLSX.writeFile(wb, 'SM Upload Template.xlsx');
-    };
 
     function smDownloadBackupWorkbook(items, fieldNames) {
         var now = new Date();
@@ -392,14 +378,9 @@
 
     function spItemToInternal(item) {
         var row = { _spId: item.ID, code: item.Title || '' };
-        row.parent = item.Parent_x0020_Code || '';
         row.customer = item.Customer_x0020_Name || '';
-        row.team = item.Team || '';
-        row.lm = personTitle(item.Line_x0020_Manager);
-        row.sm = personTitle(item.Service_x0020_Manager);
         row.am = personTitle(item.Account_x0020_Manager);
         row.ad = personTitle(item.Account_x0020_Director);
-        row.segment = item.Segment || '';
         SM_MONTH_FIELDS.forEach(function (f) {
             var key = f.replace(/_x002d_/g, '').toLowerCase();
             row[key] = parseFloat(item[f]) || 0;
@@ -411,12 +392,6 @@
         return normalizeCompareValue(a) !== normalizeCompareValue(b);
     }
 
-    function smCellFilled(val) {
-        if (val === undefined || val === null) return false;
-        if (typeof val === 'string' && !String(val).trim()) return false;
-        return true;
-    }
-
     function numberChanged(a, b) {
         return Number(a || 0) !== Number(b || 0);
     }
@@ -425,23 +400,17 @@
         var workbook = XLSX.read(arrayBuffer, { type: 'array' });
         var sheet = workbook.Sheets[workbook.SheetNames[0]];
         var raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-        if (!raw || raw.length < 2) return { format: 'legacy', rows: [] };
+        if (!raw || raw.length < 2) return { format: 'empty', rows: [] };
 
-        var headerInfo = findExcelHeaderRow(raw);
-        if (headerInfo.mode === 'backup') return { format: 'backup', raw: raw, headerIdx: headerInfo.idx };
+        var headerRowIdx = findExcelHeaderRow(raw);
+        if (headerRowIdx < 0) return { format: 'invalid', rows: [] };
 
-        var headers = raw[headerInfo.idx].map(function (h) { return (h || '').toString(); });
+        var headers = raw[headerRowIdx].map(function (h) { return (h || '').toString(); });
         var headerMap = buildHeaderMap(headers);
-        var hasYearMonth = false;
-        var hasCode = false;
-        for (var k in headerMap) {
-            if (headerMap[k] === 'yearMonth') hasYearMonth = true;
-            if (headerMap[k] === 'code') hasCode = true;
-        }
-        if (!hasYearMonth || !hasCode) return { format: 'legacy', rows: [] };
-
         var agg = {};
-        for (var r = headerInfo.idx + 1; r < raw.length; r++) {
+        var sourceRows = 0;
+
+        for (var r = headerRowIdx + 1; r < raw.length; r++) {
             var row = raw[r];
             if (!row || row.every(function (c) { return c === '' || c == null; })) continue;
             var obj = {};
@@ -451,94 +420,86 @@
             });
             var code = smUploadCanonicalCode(obj.code);
             if (!code) continue;
+            sourceRows++;
             var monthKey = yearMonthToRowKey(obj.yearMonth);
             var revRaw = obj.revenue;
             var revenue = revRaw === '' || revRaw == null ? null :
                 (typeof revRaw === 'number' ? revRaw : (parseFloat(String(revRaw).replace(/,/g, '')) || 0));
             if (!agg[code]) {
-                agg[code] = { code: code, customer: String(obj.customer || '').trim(), am: String(obj.am || '').trim(), ad: String(obj.ad || '').trim(), months: {} };
+                agg[code] = {
+                    code: code,
+                    customer: String(obj.customer || '').trim(),
+                    am: String(obj.am || '').trim(),
+                    ad: String(obj.ad || '').trim(),
+                    channel: [],
+                    zone: [],
+                    launch: [],
+                    payment: [],
+                    yearMonths: [],
+                    months: {},
+                    sourceRows: 0
+                };
             }
             if (obj.customer) agg[code].customer = String(obj.customer).trim();
             if (obj.am) agg[code].am = String(obj.am).trim();
             if (obj.ad) agg[code].ad = String(obj.ad).trim();
-            if (monthKey && revenue != null) agg[code].months[monthKey] = revenue;
+            if (obj.channel) agg[code].channel.push(String(obj.channel).trim());
+            if (obj.zone) agg[code].zone.push(String(obj.zone).trim());
+            if (obj.launch) agg[code].launch.push(String(obj.launch).trim());
+            if (obj.payment) agg[code].payment.push(String(obj.payment).trim());
+            if (obj.yearMonth) agg[code].yearMonths.push(String(obj.yearMonth).trim());
+            agg[code].sourceRows++;
+            if (monthKey && revenue != null && smIsListMonthKey(monthKey)) {
+                agg[code].months[monthKey] = (agg[code].months[monthKey] || 0) + revenue;
+            }
         }
-        return { format: 'revenue', rows: Object.keys(agg).map(function (k) { return agg[k]; }) };
+
+        return {
+            format: 'revenue',
+            sourceRows: sourceRows,
+            rows: Object.keys(agg).map(function (k) {
+                var row = agg[k];
+                row.channel = smJoinUnique(row.channel);
+                row.zone = smJoinUnique(row.zone);
+                row.launch = smJoinUnique(row.launch);
+                row.payment = smJoinUnique(row.payment);
+                row.yearMonths = smJoinUnique(row.yearMonths);
+                return row;
+            })
+        };
     }
 
-    function parseExcelToRows(arrayBuffer) {
-        var workbook = XLSX.read(arrayBuffer, { type: 'array' });
-        var sheet = workbook.Sheets[workbook.SheetNames[0]];
-        var raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-        if (!raw || raw.length < 2) return { format: 'empty', rows: [], raw: raw };
-
-        var headerInfo = findExcelHeaderRow(raw);
-        var headers = raw[headerInfo.idx].map(function (h) { return (h || '').toString(); });
-        var headerMap = buildHeaderMap(headers);
-
-        if (headerInfo.mode === 'backup') {
-            var backupRows = [];
-            for (var r = headerInfo.idx + 1; r < raw.length; r++) {
-                var row = raw[r];
-                if (!row || row.every(function (c) { return c === '' || c == null; })) continue;
-                var obj = { _fields: {} };
-                headers.forEach(function (h, i) {
-                    var field = headerMap[i];
-                    var rawName = String(h || '').trim();
-                    if (!rawName) return;
-                    var val = row[i] !== undefined ? row[i] : '';
-                    if (String(field).indexOf('__extra__') === 0) {
-                        obj._fields[rawName] = val;
-                    } else if (field && field !== '__skip__') {
-                        obj[field] = val;
-                        obj._fields[rawName] = val;
-                    }
-                });
-                if (obj._fields.ID) obj._id = parseInt(obj._fields.ID, 10);
-                if (obj._fields.Title) obj.code = smUploadCanonicalCode(obj._fields.Title);
-                else if (obj.code) obj.code = smUploadCanonicalCode(obj.code);
-                if (!obj.code && !obj._id) continue;
-                backupRows.push(obj);
-            }
-            return { format: 'backup', rows: backupRows, headers: headers, headerMap: headerMap };
-        }
-
-        var monthCols = {};
-        headers.forEach(function (_, i) {
-            var field = headerMap[i];
-            if (field && /^[a-z]{3}(25|26|27)$/.test(field)) monthCols[field] = true;
-        });
-        var rows = [];
-        for (var r2 = headerInfo.idx + 1; r2 < raw.length; r2++) {
-            var row2 = raw[r2];
-            if (!row2 || row2.every(function (c) { return c === '' || c == null; })) continue;
-            var obj2 = {};
-            headers.forEach(function (_, i) {
-                var field = headerMap[i];
-                if (field && !String(field).startsWith('__')) obj2[field] = row2[i] !== undefined ? row2[i] : '';
-            });
-            obj2.code = smUploadCanonicalCode(obj2.code);
-            if (!obj2.code) continue;
-            obj2.parent = smUploadCanonicalCode(obj2.parent || obj2.code);
-            obj2._monthsInExcel = monthCols;
-            Object.keys(monthCols).forEach(function (mk) {
-                if (obj2[mk] !== undefined && obj2[mk] !== '') {
-                    var v = obj2[mk];
-                    obj2[mk] = typeof v === 'number' ? v : (parseFloat(String(v).replace(/,/g, '')) || 0);
-                } else delete obj2[mk];
-            });
-            rows.push(obj2);
-        }
-        return { format: 'wide', rows: rows };
+    function smUnknownFromRow(row) {
+        return {
+            code: row.code,
+            customer: row.customer || '',
+            am: row.am || '',
+            ad: row.ad || '',
+            channel: row.channel || '',
+            zone: row.zone || '',
+            launch: row.launch || '',
+            payment: row.payment || '',
+            yearMonths: row.yearMonths || '',
+            months: row.months || {},
+            sourceRows: row.sourceRows || 0,
+            action: 'pending'
+        };
     }
 
     function smBuildRevenueUploadPlan(excelRows, index) {
-        var plan = { mode: 'revenue', updates: [], unchanged: [], unknown: [] };
+        var plan = { mode: 'revenue', updates: [], unchanged: [], unknown: [], newCandidates: [], monthKeys: [] };
+        var monthSeen = {};
         excelRows.forEach(function (row) {
+            Object.keys(row.months || {}).forEach(function (mk) {
+                if (!monthSeen[mk]) {
+                    monthSeen[mk] = true;
+                    plan.monthKeys.push(mk);
+                }
+            });
             var code = smUploadCanonicalCode(row.code);
             var existing = index.byCode[code];
             if (!existing) {
-                plan.unknown.push({ code: code, customer: row.customer || '', am: row.am || '', ad: row.ad || '', months: row.months || {}, action: 'pending' });
+                plan.unknown.push(smUnknownFromRow(row));
                 return;
             }
             var internal = spItemToInternal(existing);
@@ -550,91 +511,32 @@
                     changes.push({ field: mk, spField: monthKeyToSpField(mk), label: monthDisplayFromKey(mk) + ' revenue', from: oldVal, to: newVal });
                 }
             });
+            if (row.customer && valueChanged(internal.customer, row.customer)) {
+                changes.push({ field: 'customer', spField: 'Customer_x0020_Name', label: 'Customer Name', from: internal.customer, to: row.customer });
+            }
             if (row.am && valueChanged(internal.am, row.am)) {
                 changes.push({ field: 'am', spField: 'Account_x0020_Manager', personIdField: 'Account_x0020_ManagerId', label: 'Account Manager', from: internal.am, to: row.am });
             }
             if (row.ad && valueChanged(internal.ad, row.ad)) {
                 changes.push({ field: 'ad', spField: 'Account_x0020_Director', personIdField: 'Account_x0020_DirectorId', label: 'Account Director', from: internal.ad, to: row.ad });
             }
-            if (!changes.length) plan.unchanged.push({ code: code });
-            else plan.updates.push({ code: code, id: existing.ID, row: row, changes: changes });
+            var detail = {
+                code: code,
+                customer: row.customer || internal.customer || '',
+                am: row.am || internal.am || '',
+                ad: row.ad || internal.ad || '',
+                channel: row.channel || '',
+                zone: row.zone || '',
+                launch: row.launch || '',
+                payment: row.payment || '',
+                yearMonths: row.yearMonths || '',
+                months: row.months || {},
+                currentMonths: internal
+            };
+            if (!changes.length) plan.unchanged.push(detail);
+            else plan.updates.push({ code: code, id: existing.ID, row: row, changes: changes, detail: detail });
         });
-        return plan;
-    }
-
-    function smBuildWideUploadPlan(rows, index) {
-        var plan = { mode: 'wide', updates: [], unchanged: [], unknown: [] };
-        rows.forEach(function (row) {
-            var code = smUploadCanonicalCode(row.code);
-            if (!code) return;
-            var existing = index.byCode[code];
-            if (!existing) {
-                plan.unknown.push({ code: code, row: row, action: 'ignore' });
-                return;
-            }
-            var internal = spItemToInternal(existing);
-            var changes = [];
-            [
-                ['parent', 'Parent_x0020_Code', 'Parent Code', internal.parent, row.parent],
-                ['customer', 'Customer_x0020_Name', 'Customer Name', internal.customer, row.customer],
-                ['am', 'Account_x0020_Manager', 'Account Manager', internal.am, row.am, 'Account_x0020_ManagerId'],
-                ['ad', 'Account_x0020_Director', 'Account Director', internal.ad, row.ad, 'Account_x0020_DirectorId'],
-                ['sm', 'Service_x0020_Manager', 'Service Manager', internal.sm, row.sm, 'Service_x0020_ManagerId'],
-                ['lm', 'Line_x0020_Manager', 'Line Manager', internal.lm, row.lm, 'Line_x0020_ManagerId'],
-                ['team', 'Team', 'Team', internal.team, row.team]
-            ].forEach(function (f) {
-                if (!smCellFilled(row[f[0]])) return;
-                if (valueChanged(f[3], f[4])) {
-                    changes.push({ field: f[0], spField: f[1], personIdField: f[5] || null, label: f[2], from: f[3] || '', to: f[4] || '' });
-                }
-            });
-            Object.keys(row._monthsInExcel || {}).forEach(function (mk) {
-                if (row[mk] === undefined) return;
-                var spF = monthKeyToSpField(mk);
-                var oldVal = internal[mk] != null ? internal[mk] : 0;
-                if (numberChanged(oldVal, row[mk])) {
-                    changes.push({ field: mk, spField: spF, label: monthDisplayFromKey(mk) + ' revenue', from: oldVal, to: row[mk] });
-                }
-            });
-            if (!changes.length) plan.unchanged.push({ code: code });
-            else plan.updates.push({ code: code, id: existing.ID, row: row, changes: changes });
-        });
-        return plan;
-    }
-
-    function smBuildBackupRestorePlan(rows, index) {
-        var plan = { mode: 'backup', updates: [], unchanged: [], unknown: [] };
-        rows.forEach(function (row) {
-            var existing = null;
-            if (row._id && index.byId[row._id]) existing = index.byId[row._id];
-            else if (row.code) existing = index.byCode[row.code];
-            if (!existing) {
-                plan.unknown.push({ code: row.code || ('ID ' + row._id), action: 'ignore', row: row });
-                return;
-            }
-            var changes = [];
-            Object.keys(row._fields || {}).forEach(function (fn) {
-                if (READ_ONLY_ON_MERGE[fn] || SKIP_UPLOAD_FIELDS[fn]) return;
-                var newVal = row._fields[fn];
-                var oldVal = serializeCellValue(existing[fn]);
-                if (PERSON_FIELDS[fn]) {
-                    oldVal = personTitle(existing[fn]) || String(existing[PERSON_FIELDS[fn]] || '');
-                    newVal = String(newVal || '').trim();
-                }
-                if (valueChanged(oldVal, newVal)) {
-                    changes.push({
-                        field: fn,
-                        spField: fn,
-                        personIdField: PERSON_FIELDS[fn] || null,
-                        label: fn,
-                        from: oldVal,
-                        to: newVal
-                    });
-                }
-            });
-            if (!changes.length) plan.unchanged.push({ code: existing.Title || row.code });
-            else plan.updates.push({ code: existing.Title, id: existing.ID, row: row, changes: changes });
-        });
+        plan.monthKeys.sort();
         return plan;
     }
 
@@ -670,68 +572,114 @@
         });
     };
 
+    function smMonthCells(months, keys) {
+        return (keys || []).map(function (mk) {
+            var val = months && months[mk] != null ? months[mk] : 0;
+            return '<td style="text-align:right;white-space:nowrap;">' + smFmtMoney(val) + '</td>';
+        }).join('');
+    }
+
+    function smDetailTable(rows, monthKeys, opts) {
+        opts = opts || {};
+        var html = '<div style="overflow:auto;max-height:46vh;border:1px solid var(--border);border-radius:10px;">' +
+            '<table style="width:100%;border-collapse:collapse;font-size:.74rem;">' +
+            '<thead><tr style="background:var(--bg-secondary);position:sticky;top:0;">' +
+            (opts.actions ? '<th style="text-align:left;padding:8px;white-space:nowrap;">Action</th>' : '') +
+            '<th style="text-align:left;padding:8px;white-space:nowrap;">Account Code</th>' +
+            '<th style="text-align:left;padding:8px;">Customer Name</th>' +
+            '<th style="text-align:left;padding:8px;">Account Manager</th>' +
+            '<th style="text-align:left;padding:8px;">Account Director</th>' +
+            '<th style="text-align:left;padding:8px;">Channel</th>' +
+            '<th style="text-align:left;padding:8px;">Zone</th>' +
+            '<th style="text-align:left;padding:8px;">Launch Category</th>' +
+            '<th style="text-align:left;padding:8px;">Payment Type</th>' +
+            '<th style="text-align:left;padding:8px;">Year Month</th>' +
+            (monthKeys || []).map(function (mk) {
+                return '<th style="text-align:right;padding:8px;">' + smEscape(monthDisplayFromKey(mk)) + '</th>';
+            }).join('') +
+            (opts.changes ? '<th style="text-align:left;padding:8px;">Changes</th>' : '') +
+            '</tr></thead><tbody>';
+        rows.forEach(function (row, idx) {
+            html += '<tr style="border-top:1px solid var(--border);">' +
+                (opts.actions ? '<td style="padding:8px;white-space:nowrap;min-width:132px;"><label style="margin-right:10px;"><input type="radio" name="smUnk_' + idx + '" value="ignore" checked> Ignore</label><label><input type="radio" name="smUnk_' + idx + '" value="add"> Add new</label></td>' : '') +
+                '<td style="padding:8px;font-weight:700;color:var(--acc);white-space:nowrap;min-width:88px;">' + smEscape(row.code) + '</td>' +
+                '<td style="padding:8px;">' + smEscape(row.customer || '—') + '</td>' +
+                '<td style="padding:8px;">' + smEscape(row.am || '—') + '</td>' +
+                '<td style="padding:8px;">' + smEscape(row.ad || '—') + '</td>' +
+                '<td style="padding:8px;">' + smEscape(row.channel || '—') + '</td>' +
+                '<td style="padding:8px;">' + smEscape(row.zone || '—') + '</td>' +
+                '<td style="padding:8px;">' + smEscape(row.launch || '—') + '</td>' +
+                '<td style="padding:8px;">' + smEscape(row.payment || '—') + '</td>' +
+                '<td style="padding:8px;white-space:nowrap;">' + smEscape(row.yearMonths || '—') + '</td>' +
+                smMonthCells(row.months, monthKeys) +
+                (opts.changes ? '<td style="padding:8px;">' + (row.changeHtml || '') + '</td>' : '') +
+                '</tr>';
+        });
+        html += '</tbody></table></div>';
+        return html;
+    }
+
     function smShowUploadPreview(plan) {
         var box = document.getElementById('smUploadPreview');
         if (!box) {
             box = document.createElement('div');
             box.id = 'smUploadPreview';
+            box.style.cssText = 'margin-bottom:1rem;max-height:62vh;overflow:auto;font-size:.78rem;border:1px solid var(--border);border-radius:10px;padding:.9rem;background:var(--bg-secondary);';
             var msg = document.getElementById('smUploadMsg');
             if (msg && msg.parentNode) msg.parentNode.insertBefore(box, msg);
         }
-        var modeLabel = plan.mode === 'backup' ? ' (full-list restore file)' :
-            plan.mode === 'revenue' ? ' (revenue file)' : ' (account sheet)';
-        var html = '<div style="font-size:.8rem;font-weight:800;color:var(--t1);margin-bottom:8px;">Upload preview' + modeLabel + '</div>';
-        html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' +
+        var monthKeys = plan.monthKeys || [];
+        var html = '<div style="font-weight:800;color:var(--t1);margin-bottom:.5rem;">Upload review</div>';
+        html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:.65rem;">' +
             '<button type="button" id="smUploadTabBtn_summary" class="export-btn" onclick="smUploadPreviewTab(\'summary\')" style="padding:6px 10px;font-size:11px;">Summary</button>' +
             '<button type="button" id="smUploadTabBtn_changes" class="reset-btn" onclick="smUploadPreviewTab(\'changes\')" style="padding:6px 10px;font-size:11px;">Changes (' + plan.updates.length + ')</button>' +
-            '<button type="button" id="smUploadTabBtn_unchanged" class="reset-btn" onclick="smUploadPreviewTab(\'unchanged\')" style="padding:6px 10px;font-size:11px;">Unchanged</button>' +
-            '<button type="button" id="smUploadTabBtn_missing" class="reset-btn" onclick="smUploadPreviewTab(\'missing\')" style="padding:6px 10px;font-size:11px;">Not in list (' + plan.unknown.length + ')</button></div>';
+            '<button type="button" id="smUploadTabBtn_unchanged" class="reset-btn" onclick="smUploadPreviewTab(\'unchanged\')" style="padding:6px 10px;font-size:11px;">Unchanged (' + plan.unchanged.length + ')</button>' +
+            '<button type="button" id="smUploadTabBtn_missing" class="reset-btn" onclick="smUploadPreviewTab(\'missing\')" style="padding:6px 10px;font-size:11px;">Newly added (' + plan.unknown.length + ')</button>' +
+            '</div>';
 
-        html += '<div id="smUploadTab_summary" style="font-size:.78rem;color:var(--t2);line-height:1.5;">' +
-            '<b style="color:var(--t1);">' + plan.updates.length + '</b> accounts will change · ' +
-            '<b style="color:var(--t1);">' + plan.unchanged.length + '</b> unchanged · ' +
-            '<b style="color:var(--t1);">' + plan.unknown.length + '</b> not matched<br>' +
-            '<span style="color:#f97316;">Finalize downloads a full list backup first, then applies changes.</span></div>';
+        html += '<div id="smUploadTab_summary">' +
+            '<div><strong>' + plan.updates.length.toLocaleString() + '</strong> existing accounts will change</div>' +
+            '<div><strong>' + plan.unchanged.length.toLocaleString() + '</strong> existing accounts unchanged</div>' +
+            '<div><strong>' + plan.unknown.length.toLocaleString() + '</strong> accounts are not in Service Manager Request and are ignored by default</div>' +
+            '<div style="margin-top:.5rem;color:var(--t3);">Finalize downloads a full list backup, updates existing rows, and adds only the newly listed accounts you mark as Add new.</div>' +
+            '</div>';
 
-        html += '<div id="smUploadTab_changes" style="display:none;max-height:320px;overflow:auto;font-size:.75rem;">';
-        plan.updates.slice(0, 200).forEach(function (u) {
-            html += '<div style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:6px;">' +
-                '<div style="font-weight:700;color:var(--acc);">' + smEscape(u.code) + '</div><ul style="margin:4px 0 0 16px;">';
-            u.changes.forEach(function (ch) {
-                html += '<li>' + smEscape(ch.label) + ': <span style="color:#ef4444;">' + smEscape(ch.from) + '</span> → <span style="color:#10b981;">' + smEscape(ch.to) + '</span></li>';
-            });
-            html += '</ul></div>';
-        });
-        if (plan.updates.length > 200) html += '<div style="color:var(--t3);">… and ' + (plan.updates.length - 200) + ' more</div>';
+        html += '<div id="smUploadTab_changes" style="display:none;">';
+        if (plan.updates.length) {
+            html += smDetailTable(plan.updates.map(function (u) {
+                var detail = Object.assign({}, u.detail);
+                detail.changeHtml = u.changes.map(function (ch) {
+                    var from = typeof ch.from === 'number' ? smFmtMoney(ch.from) : smEscape(ch.from);
+                    var to = typeof ch.to === 'number' ? smFmtMoney(ch.to) : smEscape(ch.to);
+                    return smEscape(ch.label) + ': <span style="color:#ef4444;">' + from + '</span> → <span style="color:#10b981;">' + to + '</span>';
+                }).join('<br>');
+                return detail;
+            }), monthKeys, { changes: true });
+        } else html += '<div style="color:var(--t3);">No changes found for existing accounts.</div>';
         html += '</div>';
 
-        html += '<div id="smUploadTab_unchanged" style="display:none;max-height:240px;overflow:auto;font-size:.75rem;color:var(--t3);">' +
-            plan.unchanged.slice(0, 100).map(function (u) { return smEscape(u.code); }).join(', ') +
-            (plan.unchanged.length > 100 ? ' …' : '') + '</div>';
+        html += '<div id="smUploadTab_unchanged" style="display:none;">';
+        if (plan.unchanged.length) html += smDetailTable(plan.unchanged, monthKeys);
+        else html += '<div style="color:var(--t3);">No unchanged accounts.</div>';
+        html += '</div>';
 
-        html += '<div id="smUploadTab_missing" style="display:none;max-height:280px;overflow:auto;font-size:.75rem;">';
-        plan.unknown.forEach(function (u, idx) {
-            html += '<div style="padding:6px 0;border-bottom:1px solid var(--border);">' + smEscape(u.code) +
-                (plan.mode === 'revenue' ? '<div style="margin-top:4px;"><label style="margin-right:10px;"><input type="radio" name="smUnk_' + idx + '" value="ignore" checked> Ignore</label>' +
-                    '<label><input type="radio" name="smUnk_' + idx + '" value="add"> Add new</label></div>' : '') + '</div>';
-        });
+        html += '<div id="smUploadTab_missing" style="display:none;">';
+        if (plan.unknown.length) {
+            html += '<div style="font-weight:700;color:#f97316;margin-bottom:.45rem;">Not in Service Manager Request — default Ignore</div>';
+            html += smDetailTable(plan.unknown, monthKeys, { actions: true });
+        } else html += '<div style="color:var(--t3);">No new accounts in the uploaded file.</div>';
         html += '</div>';
 
         box.innerHTML = html;
         box.style.display = 'block';
         window._smUploadPlan = plan;
-        window._smUploadFieldNames = window._smUploadFieldNames || null;
         var btn = document.getElementById('smUploadSubmit');
         if (btn) {
             btn.disabled = !smUserCanFinalizeUpload();
             btn.innerHTML = '<i data-lucide="check" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>Finalize upload';
-            if (!smUserCanFinalizeUpload()) smSetMsg('Only Admin / Tehleel / Ubaid can finalize.', '#f97316');
+            if (!smUserCanFinalizeUpload()) smSetMsg('Only Admin / Tehleel / Ubaid can finalize. Preview is ready for review.', '#f97316');
         }
         if (typeof lucide !== 'undefined') lucide.createIcons();
-    }
-
-    function smEscape(s) {
-        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
     async function smResolvePersonIdForUpload(name) {
@@ -752,10 +700,6 @@
             if (pid) patch[ch.personIdField] = pid;
             return patch;
         }
-        if (spField && /^[a-z]{3}(25|26|27)$/.test(ch.field)) {
-            patch[spField] = Number(ch.to) || 0;
-            return patch;
-        }
         if (spField && /_x002d_/.test(spField) && (typeof ch.to === 'number' || /^-?\d/.test(String(ch.to)))) {
             patch[spField] = Number(ch.to) || 0;
             return patch;
@@ -768,7 +712,7 @@
 
     async function smApplyPlan(plan, digest) {
         var done = 0;
-        var total = plan.updates.length;
+        var total = plan.updates.length + (plan.newCandidates || []).length;
         for (var i = 0; i < plan.updates.length; i++) {
             var entry = plan.updates[i];
             var patch = { __metadata: { type: LIST_ITEM_TYPE } };
@@ -796,6 +740,69 @@
             if (done % 40 === 0) digest = await getDigest();
             smUpdateProgress('Applying updates…', 35 + Math.round(done / Math.max(total, 1) * 55), done + ' / ' + total);
         }
+
+        for (var j = 0; j < (plan.newCandidates || []).length; j++) {
+            var nc = plan.newCandidates[j];
+            var body = {
+                __metadata: { type: LIST_ITEM_TYPE },
+                Title: nc.code,
+                Parent_x0020_Code: nc.code,
+                Customer_x0020_Name: nc.customer || ''
+            };
+            Object.keys(nc.months || {}).forEach(function (mk) {
+                var spField = monthKeyToSpField(mk);
+                if (spField) body[spField] = Number(nc.months[mk]) || 0;
+            });
+            if (nc.am) {
+                var amId = await smResolvePersonIdForUpload(nc.am);
+                if (amId) body.Account_x0020_ManagerId = amId;
+            }
+            if (nc.ad) {
+                var adId = await smResolvePersonIdForUpload(nc.ad);
+                if (adId) body.Account_x0020_DirectorId = adId;
+            }
+            var addRes = await fetch(SP_URL + "/_api/web/lists/getbytitle('" + SP_LIST.replace(/'/g, "''") + "')/items", {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json;odata=verbose',
+                    'Content-Type': 'application/json;odata=verbose',
+                    'X-RequestDigest': digest
+                },
+                credentials: 'include',
+                body: JSON.stringify(body)
+            });
+            if (!addRes.ok) {
+                throw new Error('Create failed for ' + nc.code + ': ' + (await addRes.text()).slice(0, 240));
+            }
+            done++;
+            if (done % 40 === 0) digest = await getDigest();
+            smUpdateProgress('Adding new accounts…', 35 + Math.round(done / Math.max(total, 1) * 55), done + ' / ' + total);
+        }
+    }
+
+    function smSetSelectedFile(file) {
+        if (!file) return;
+        if (!/\.xlsx$/i.test(file.name)) {
+            smSetMsg('Only .xlsx files supported.', '#ef4444');
+            return;
+        }
+        window._smSelectedFile = file;
+        window._smUploadPlan = null;
+        var prev = document.getElementById('smUploadPreview');
+        if (prev) prev.remove();
+        var dz = document.getElementById('smUploadDropZone');
+        var btn = document.getElementById('smUploadSubmit');
+        if (dz) {
+            dz.innerHTML = '<i data-lucide="file-check" style="width:28px;height:28px;color:#10b981;display:block;margin:0 auto .4rem;"></i>' +
+                '<div style="font-size:.85rem;font-weight:700;color:var(--t1);">' + smEscape(file.name) + '</div>' +
+                '<div style="font-size:.72rem;color:var(--t3);">' + (file.size / 1048576).toFixed(1) + ' MB · Ready</div>';
+        }
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i data-lucide="upload" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>Upload';
+        }
+        smSetMsg('');
+        if (typeof lucide !== 'undefined') lucide.createIcons();
     }
 
     window.smShowUploadModal = function () {
@@ -810,36 +817,36 @@
             '<div style="display:flex;align-items:center;gap:.75rem;margin-bottom:1.25rem;">' +
             '<div style="width:40px;height:40px;border-radius:10px;background:var(--grad);display:flex;align-items:center;justify-content:center;"><i data-lucide="upload-cloud" style="width:20px;height:20px;color:#fff;"></i></div>' +
             '<div><div style="font-size:1rem;font-weight:800;color:var(--t1);">Upload Service Management</div>' +
-            '<div style="font-size:.75rem;color:var(--t3);">Excel → Service Manager Request list (preview, backup, then apply)</div></div>' +
+            '<div style="font-size:.75rem;color:var(--t3);">Upload Excel to SharePoint List — Service Manager Request</div></div>' +
             '<button type="button" onclick="document.getElementById(\'smUploadModal\').remove()" style="margin-left:auto;width:28px;height:28px;border-radius:50%;border:1px solid var(--border);cursor:pointer;"><i data-lucide="x" style="width:14px;height:14px;"></i></button></div>' +
-            '<div style="margin-bottom:1rem;">' +
-            '<button type="button" class="export-btn" onclick="smDownloadSmUploadTemplate()" style="padding:10px 14px;font-size:.78rem;width:100%;justify-content:center;"><i data-lucide="download" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>Download Excel template</button>' +
-            '</div>' +
-            '<div style="font-size:.7rem;color:var(--t3);margin:-4px 0 12px;line-height:1.45;">One file: <b>SM Upload Template.xlsx</b> — headers in row 1, add one row per account. Fill only columns you want to update (revenue months Oct-25 through Dec-27 included).</div>' +
             '<div id="smUploadDropZone" style="border:2px dashed var(--border);border-radius:12px;padding:1.25rem;text-align:center;cursor:pointer;margin-bottom:1rem;">' +
             '<i data-lucide="file-spreadsheet" style="width:32px;height:32px;color:var(--acc);display:block;margin:0 auto .5rem;"></i>' +
-            '<div style="font-size:.85rem;font-weight:700;">Drop Excel or click to browse (.xlsx)</div>' +
-            '<div style="font-size:.72rem;color:var(--t3);margin-top:4px;">Revenue sheet · wide account sheet · or full backup file (restore)</div></div>' +
-            '<input type="file" id="smUploadFileInput" accept=".xlsx,.xls" style="display:none;" />' +
+            '<div style="font-size:.85rem;font-weight:700;color:var(--t1);margin-bottom:.2rem;">Drop Excel file here or click to browse</div>' +
+            '<div style="font-size:.72rem;color:var(--t3);">.xlsx files only</div></div>' +
+            '<div style="font-size:.72rem;color:var(--t2);line-height:1.45;margin-bottom:1rem;padding:.65rem .75rem;background:rgba(16,185,129,.08);border-radius:8px;border-left:3px solid #10b981;">' +
+            '<strong>Update only:</strong> revenue file (Year Month + Customer Lvl 1 + Billed Revenue) shows a preview before finalize. Existing accounts are updated. New accounts are added only if selected.</div>' +
+            '<input type="file" id="smUploadFileInput" accept=".xlsx" style="display:none;" />' +
             '<div id="smUploadProgressSection" style="display:none;margin-bottom:1rem;"><div style="display:flex;justify-content:space-between;font-size:.75rem;font-weight:600;margin-bottom:4px;">' +
             '<span id="smUploadLabel">Processing</span><span id="smUploadPct">0%</span></div>' +
             '<div style="height:8px;background:var(--bg-secondary);border-radius:20px;overflow:hidden;"><div id="smUploadBar" style="height:100%;background:var(--grad);width:0%;"></div></div>' +
             '<div id="smUploadCount" style="font-size:.78rem;text-align:center;margin-top:6px;"></div></div>' +
             '<div id="smUploadMsg" style="min-height:18px;font-size:.8rem;font-weight:600;text-align:center;margin-bottom:.75rem;"></div>' +
-            '<div style="display:flex;gap:10px;"><button type="button" id="smUploadSubmit" onclick="smStartUpload()" class="export-btn" style="flex:1;" disabled>Upload &amp; preview</button>' +
+            '<div style="display:flex;gap:10px;"><button type="button" id="smUploadSubmit" onclick="smStartUpload()" class="export-btn" style="flex:1;" disabled>Upload</button>' +
             '<button type="button" onclick="document.getElementById(\'smUploadModal\').remove()" class="reset-btn">Cancel</button></div></div>';
         document.body.appendChild(modal);
 
         var dz = document.getElementById('smUploadDropZone');
         var inp = document.getElementById('smUploadFileInput');
         dz.onclick = function () { inp.click(); };
+        dz.ondragover = function (e) { e.preventDefault(); dz.style.borderColor = 'var(--border-s)'; };
+        dz.ondragleave = function () { dz.style.borderColor = 'var(--border)'; };
+        dz.ondrop = function (e) {
+            e.preventDefault();
+            dz.style.borderColor = 'var(--border)';
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) smSetSelectedFile(e.dataTransfer.files[0]);
+        };
         inp.onchange = function () {
-            if (inp.files && inp.files[0]) {
-                window._smSelectedFile = inp.files[0];
-                var sub = document.getElementById('smUploadSubmit');
-                if (sub) { sub.disabled = false; sub.textContent = 'Upload & preview'; }
-                smSetMsg('Selected: ' + inp.files[0].name, 'var(--t2)');
-            }
+            if (inp.files && inp.files[0]) smSetSelectedFile(inp.files[0]);
         };
         window._smUploadPlan = null;
         window._smSelectedFile = null;
@@ -854,6 +861,12 @@
             var btn0 = document.getElementById('smUploadSubmit');
             if (btn0) btn0.disabled = true;
             try {
+                var plan = window._smUploadPlan;
+                plan.newCandidates = [];
+                (plan.unknown || []).forEach(function (u, idx) {
+                    var pick = document.querySelector('input[name="smUnk_' + idx + '"]:checked');
+                    if (pick && pick.value === 'add') plan.newCandidates.push(u);
+                });
                 smUpdateProgress('Downloading full list backup…', 5, '');
                 smSetMsg('Saving backup (all rows, all columns)…', '#a855f7');
                 var fieldNames = window._smUploadFieldNames || await smFetchListFieldNames();
@@ -865,7 +878,7 @@
                 smSetMsg('Backup downloaded. Applying upload…', '#10b981');
                 smUpdateProgress('Applying changes…', 25, '');
                 var digest = await getDigest();
-                await smApplyPlan(window._smUploadPlan, digest);
+                await smApplyPlan(plan, digest);
                 smSetMsg('Upload complete. Refreshing dashboard…', '#10b981');
                 if (typeof window.smReloadDashboard === 'function') {
                     await window.smReloadDashboard();
@@ -889,32 +902,18 @@
         try {
             smUpdateProgress('Parsing Excel…', 5, '');
             var buf = await file.arrayBuffer();
-            var parsedWide = parseExcelToRows(buf);
-            var index = indexExistingItems(await smFetchAllListItems());
-            window._smUploadFieldNames = await smFetchListFieldNames();
-
-            if (parsedWide.format === 'backup') {
-                var planB = smBuildBackupRestorePlan(parsedWide.rows, index);
-                smShowUploadPreview(planB);
-                if (btn) btn.disabled = !smUserCanFinalizeUpload();
-                return;
+            var parsed = parseRevenueExcelRows(buf);
+            if (parsed.format !== 'revenue' || !parsed.rows.length) {
+                throw new Error('No valid revenue rows. Use the same file as TSM SE: Year Month, Customer Lvl 1, and Billed Revenue.');
             }
-
-            var parsedRev = parseRevenueExcelRows(buf);
-            if (parsedRev.format === 'revenue' && parsedRev.rows.length) {
-                var planR = smBuildRevenueUploadPlan(parsedRev.rows, index);
-                smShowUploadPreview(planR);
-                if (btn) btn.disabled = !smUserCanFinalizeUpload();
-                return;
-            }
-
-            if (parsedWide.format === 'wide' && parsedWide.rows.length) {
-                var planW = smBuildWideUploadPlan(parsedWide.rows, index);
-                smShowUploadPreview(planW);
-                if (btn) btn.disabled = !smUserCanFinalizeUpload();
-                return;
-            }
-            throw new Error('No valid rows. Use revenue columns, wide account sheet, or a full backup export.');
+            smUpdateProgress('Loading Service Manager Request…', 8, parsed.rows.length + ' accounts in file');
+            var items = await smFetchRevenueListItems(function (n) {
+                smUpdateProgress('Loading Service Manager Request…', 10, n + ' accounts fetched');
+            });
+            var plan = smBuildRevenueUploadPlan(parsed.rows, indexExistingItems(items));
+            smUpdateProgress('Preview ready', 15, parsed.sourceRows + ' rows · ' + parsed.rows.length + ' accounts');
+            smShowUploadPreview(plan);
+            if (btn) btn.disabled = !smUserCanFinalizeUpload();
         } catch (err) {
             smSetMsg('Error: ' + err.message, '#ef4444');
             if (btn) btn.disabled = false;
@@ -953,4 +952,7 @@
         headerActions.insertBefore(btn, headerActions.firstChild);
         if (typeof lucide !== 'undefined') lucide.createIcons();
     };
+
+    window.smParseRevenueExcelRows = parseRevenueExcelRows;
+    window.smBuildRevenueUploadPlan = smBuildRevenueUploadPlan;
 })();
