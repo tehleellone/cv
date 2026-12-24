@@ -1,3 +1,85 @@
 This sharedspaces page can’t be found
 No webpage was found for the web address: http://sharedspaces:8086/sites/SM/_api/web/lists/getbytitle('Service%20Manager%20Request')/items?$select=Title,Team,Customer_x0020_Name,POC_x0020_Name,POC_x0020_Email_x0020_ID,POC_x0020_Contact_x0020_No,Line_x0020_Manager/Id,Line_x0020_Manager/Title,Line_x0020_Manager/EMail,Service_x0020_Manager/Id,Service_x0020_Manager/Title,Service_x0020_Manager/EMail,Account_x0020_Manager/Id,Account_x0020_Manager/Title,Account_x0020_Manager/EMail,Account_x0020_Director/Id,Account_x0020_Director/Title,Account_x0020_Director/EMail,Oct_x002d_25,Nov_x002d_25,Dec_x002d_25,LinkTitleNoMenu,LinkTitle,Parent_x0020_Code,Request_x0020_Status,Service_x0020_Director/Id,Service_x0020_Director/Title,Service_x0020_Director/EMail,Request_x0020_Type,Proposed_x0020_Team,Requested_x0020_By/Id,Requested_x0020_By/Title,Requested_x0020_By/EMail,Transfer_x0020_Reason,Rejection_x0020_Reason,Secondary_x0020_Service_x0020_Ma/Id,Secondary_x0020_Service_x0020_Ma/Title,Secondary_x0020_Service_x0020_Ma/EMail,Secondary_x0020_POC_x0020_Detail,Jan_x002d_26,Feb_x002d_26,Mar_x002d_26,Apr_x002d_26,May_x002d_26,Jun_x002d_26,Jul_x002d_26,Aug_x002d_26,Sep_x002d_26,Oct_x002d_26,Nov_x002d_26,Dec_x002d_26,Transfer_Request_Date,New_Account_Request_Date,Reject_New_Account_Reason,Service_Required,Assignment_Date,Introduction_Done,AccountType,RNPS_Eligibility,Secondary_x0020_POC_x0020_Name,Secondary_x0020_POC_x0020_Email,Secondary_x0020_POC_x0020_Contac,Technical_x0020_POC_x0020_Name,Technical_x0020_POC_x0020_Email,Technical_x0020_POC_x0020_Contac,RNPS_POC,RNPS_Not_Eligible_Reason,Segment,Account_Source,TSM_SE_ITEM_ID,Dashboard_Active,Jan_x002d_27,Feb_x002d_27,Mar_x002d_27,Apr_x002d_27,May_x002d_27,Jun_x002d_27,Jul_x002d_27,Aug_x002d_27,Sep_x002d_27,Oct_x002d_27,Nov_x002d_27,Dec_x002d_27,ID,ContentType,Modified,Created,Author/Id,Author/Title,Author/EMail,Editor/Id,Editor/Title,Editor/EMail,_UIVersionString,Attachments,Edit,DocIcon,ItemChildCount/Id,ItemChildCount/Title,FolderChildCount/Id,FolderChildCount/Title,AppAuthor/Id,AppAuthor/Title,AppEditor/Id,AppEditor/Title&$expand=Line_x0020_Manager,Service_x0020_Manager,Account_x0020_Manager,Account_x0020_Director,Service_x0020_Director,Requested_x0020_By,Secondary_x0020_Service_x0020_Ma,Author,Editor,ItemChildCount,FolderChildCount,AppAuthor,AppEditor&$top=5000
 HTTP ERROR 404
+
+
+
+List Information
+Name:	Service Manager Request
+Web Address:	http://sharedspaces:8086/sites/SM/Lists/Service Manager Request/AllItems.aspx
+Description:	
+
+Columns
+A column stores information about each item in the list. Because this list allows multiple content types, some column settings, such as whether information is required or optional for a column, are now specified by the content type of the item. The following columns are currently available in this list:
+Column (click to edit)	Type	Used in
+Account Code	Single line of text	Item
+Account Director	Person or Group	Item
+Account Manager	Person or Group	Item
+Account_Source	Choice	Item
+AccountType	Choice	Item
+Apr-26	Currency	Item
+Apr-27	Currency	Item
+Assignment_Date	Date and Time	Item
+Aug-26	Currency	Item
+Aug-27	Currency	Item
+Created	Date and Time	
+Customer Name	Single line of text	Item
+Dashboard_Active	Yes/No	Item
+Dec-25	Currency	Item
+Dec-26	Currency	Item
+Dec-27	Currency	Item
+Feb-26	Currency	Item
+Feb-27	Currency	Item
+Introduction_Done	Choice	Item
+Jan-26	Currency	Item
+Jan-27	Currency	Item
+Jul-26	Currency	Item
+Jul-27	Currency	Item
+Jun-26	Currency	Item
+Jun-27	Currency	Item
+Line Manager	Person or Group	Item
+Mar-26	Currency	Item
+Mar-27	Currency	Item
+May-26	Currency	Item
+May-27	Currency	Item
+Modified	Date and Time	
+New_Account_Request_Date	Date and Time	Item
+Nov-25	Currency	Item
+Nov-26	Currency	Item
+Nov-27	Currency	Item
+Oct-25	Currency	Item
+Oct-26	Currency	Item
+Oct-27	Currency	Item
+Parent Code	Single line of text	Item
+POC Contact No	Single line of text	Item
+POC Email ID	Single line of text	Item
+POC Name	Single line of text	Item
+Proposed Team	Single line of text	Item
+Reject_New_Account_Reason	Multiple lines of text	Item
+Rejection Reason	Multiple lines of text	Item
+Request Status	Choice	Item
+Request Type	Choice	Item
+Requested By	Person or Group	Item
+RNPS_Eligibility	Choice	Item
+RNPS_Not_Eligible_Reason	Multiple lines of text	Item
+RNPS_POC	Choice	Item
+Secondary POC Contact	Single line of text	Item
+Secondary POC Details	Multiple lines of text	Item
+Secondary POC Email	Single line of text	Item
+Secondary POC Name	Single line of text	Item
+Secondary Service Manager	Person or Group	Item
+Segment	Choice	Item
+Sep-26	Currency	Item
+Sep-27	Currency	Item
+Service Director	Person or Group	Item
+Service Manager	Person or Group	Item
+Service_Required	Choice	Item
+Team	Choice	Item
+Technical POC Contact	Single line of text	Item
+Technical POC Email	Single line of text	Item
+Technical POC Name	Single line of text	Item
+Transfer Reason	Multiple lines of text	Item
+Transfer_Request_Date	Date and Time	Item
+TSM_SE_ITEM_ID	Number	Item
+Created By	Person or Group	
+Modified By	Person or Group	
