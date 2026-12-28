@@ -379,7 +379,7 @@
     if (typeof spGet !== 'function') { cb('no spGet'); return; }
     var url = site() + "/_api/web/lists/getbytitle('" + encodeURIComponent(TRACKER) + "')/items(" + itemId +
       ")/versions?$select=Created," + TF.REQ_TYPE + ',' + TF.REQ_STATUS + ',' + TF.EXP_RFS + ',' + TF.IMPL_START + ',' +
-      TF.COMMENTS + '&$expand=Editor&$top=200&$orderby=Created asc";
+      TF.COMMENTS + '&$expand=Editor&$top=200&$orderby=Created asc';
     spGet(url, function (err, data) {
       var list = (!err && data && data.d && data.d.results) ? data.d.results : [];
       VERSION_CACHE[itemId] = list;
@@ -739,4 +739,4 @@
     if (typeof applyKpiNavVisibility === 'function') applyKpiNavVisibility();
   };
 })();
-// END fne-kpi-escalation.js v20261228a
+// END fne-kpi-escalation.js v20261228b
