@@ -16,7 +16,9 @@
   var PERIOD_MONTH = new Date().getMonth() + 1;
   var PERIOD_WEEK = '';
   var DATA_NOTE = '';
+  var TRACKER_ITEMS = [];
   var REG_ROWS = [];
+  var REG_OK = false;
   var REG_ITEM_TYPE = '';
   var META = {};
   var VERSION_CACHE = {};
@@ -70,7 +72,9 @@
   }
   function projects() {
     syncProjectsFromPage();
-    return Array.isArray(window.ALL_ITEMS) ? window.ALL_ITEMS : [];
+    var dash = Array.isArray(window.ALL_ITEMS) ? window.ALL_ITEMS : [];
+    if (TRACKER_ITEMS.length >= dash.length && TRACKER_ITEMS.length) return TRACKER_ITEMS;
+    return dash.length ? dash : TRACKER_ITEMS;
   }
   function periodBounds() {
     if (PERIOD_MODE === 'all') return null;
@@ -205,11 +209,11 @@
 
   function injectCss() {
     var old = $('fkeCss');
-    if (old && old.getAttribute('data-v') === '20261228d') return;
+    if (old && old.getAttribute('data-v') === '20261228e') return;
     if (old) old.parentNode.removeChild(old);
     var st = document.createElement('style');
     st.id = 'fkeCss';
-    st.setAttribute('data-v', '20261228d');
+    st.setAttribute('data-v', '20261228e');
     st.textContent =
       '#fkeRoot{color:var(--t1);padding:.25rem 0 1.5rem}' +
       '#fkeRoot .fke-head h2{margin:0 0 .25rem;font-size:1.2rem;font-weight:800;color:var(--acc)}' +
@@ -566,6 +570,7 @@
       if (mgr && r.mgr !== mgr) return false;
       return regMatchesPeriod(r);
     });
+    if (!REG_OK) return { adjustment: 0, score: null, raw: 0, rows: [], skipped: true, note: 'Stakeholder list not present — not counted.' };
     if (!rows.length) return { adjustment: 0, score: null, raw: 0, rows: [], note: 'No activities logged — no bonus or penalty.' };
     var onlyEsc = rows.every(function (r) { return r.type === 'Escalation'; });
     if (onlyEsc) return { adjustment: -KPI5_ADJ_WEIGHT, score: 0, raw: 0, rows: rows, note: 'Only escalations — full −' + KPI5_ADJ_WEIGHT + ' on overall.' };
@@ -711,7 +716,7 @@
         '<td>' + pctStr(o.p1) + ' <span class="fke-note">' + frac(o.k1.num, o.k1.den) + '</span></td>' +
         '<td>' + pctStr(o.k2.pct) + ' <span class="fke-note">' + frac(o.k2.met, o.k2.total) + '</span></td>' +
         '<td>' + pctStr(o.k3.pct) + ' <span class="fke-note">' + frac(o.k3.met, o.k3.total) + '</span></td>' +
-        '<td>' + (o.k5.adjustment > 0 ? '+' : '') + o.k5.adjustment + '</td>' +
+        '<td>' + (o.k5.skipped ? '—' : ((o.k5.adjustment > 0 ? '+' : '') + o.k5.adjustment)) + '</td>' +
         '<td><strong>' + (o.overall == null ? '—' : o.overall) + '</strong></td></tr>';
     });
     if (!listManagers().length) html += '<tr><td colspan="6">No managers loaded yet.</td></tr>';
@@ -723,7 +728,7 @@
     return '<div class="fke-formula">Overall for <strong>' + h(who) + '</strong> = ' +
       'KPI 1 × 70% + KPI 2 × 15% + KPI 3 × 15%, then Additional KPI overlay. ' +
       'Core ' + (o.core == null ? '—' : o.core) +
-      ' · overlay ' + (o.k5.adjustment > 0 ? '+' : '') + o.k5.adjustment +
+      (o.k5.skipped ? ' · Additional KPI not counted' : (' · overlay ' + (o.k5.adjustment > 0 ? '+' : '') + o.k5.adjustment)) +
       ' · overall <strong>' + (o.overall == null ? '—' : o.overall) + '</strong></div>' +
       '<div class="fke-tiles">' +
       '<div class="fke-tile hero" onclick="fkeJump(\'fkeKpi1\')"><div class="lbl">Overall</div><div class="val">' +
@@ -735,7 +740,8 @@
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi3\')"><div class="lbl">KPI 3 Comments · 15%</div><div class="val">' + pctStr(o.k3.pct) +
       '</div><div class="sub">' + frac(o.k3.met, o.k3.total) + ' current</div></div>' +
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi5\')"><div class="lbl">Additional KPI</div><div class="val">' +
-      (o.k5.adjustment > 0 ? '+' : '') + o.k5.adjustment + '</div><div class="sub">overlay on overall</div></div>' +
+      (o.k5.skipped ? '—' : ((o.k5.adjustment > 0 ? '+' : '') + o.k5.adjustment)) +
+      '</div><div class="sub">' + (o.k5.skipped ? 'list not created — not counted' : 'overlay on overall') + '</div></div>' +
       '</div>';
   }
 
@@ -829,6 +835,71 @@
     }
   }
 
+  function mapTrackerItem(it) {
+    function cv(v) {
+      if (v == null || v === '') return '—';
+      if (typeof v === 'object' && v.Value != null) return String(v.Value);
+      return String(v);
+    }
+    var act = it.RFS_x0020_Baseline || null;
+    if (typeof window.fnePickActualRfs === 'function') {
+      try { act = window.fnePickActualRfs(it) || act; } catch (e) {}
+    }
+    return {
+      id: it.Id,
+      startDate: it.Recived_x0020_Date || null,
+      expectedRFS: it.Expected_x0020_RSF_x0020_Date || null,
+      rfsBaseline: act,
+      requestStatus: cv(it.Request_x0020_Status),
+      fneManager: cv(it.FNEManager),
+      criticalProjects: cv(it.Critical_x0020_Projects),
+      customerName: cv(it.Customer_x0020_Name),
+      subRequest: cv(it.Sub_x0020_Request_x0020_),
+      implStart: it.Implementation_Start_Date || null,
+      fesRef: it.FESShortfalReference || '—',
+      bidRef: it.BidRef || '—'
+    };
+  }
+
+  function loadTrackerDirect(cb) {
+    if (typeof spGet !== 'function') {
+      DATA_NOTE = 'SharePoint helper spGet is missing on this page.';
+      if (cb) cb();
+      return;
+    }
+    var sel = [
+      'Id', 'Title', 'Created', 'Modified',
+      'Recived_x0020_Date', 'Expected_x0020_RSF_x0020_Date', 'RFS_x0020_Baseline',
+      'Request_x0020_Status', 'FNEManager', 'Critical_x0020_Projects',
+      'Customer_x0020_Name', 'Sub_x0020_Request_x0020_', 'Implementation_Start_Date',
+      'FESShortfalReference', 'BidRef', 'Comments_New'
+    ].join(',');
+    var url = site() + "/_api/web/lists/getbytitle('" + encodeURIComponent(TRACKER) +
+      "')/items?$select=" + encodeURIComponent(sel) + '&$top=5000&$orderby=Id asc';
+    var all = [];
+    function page(u) {
+      spGet(u, function (err, data) {
+        if (err || !data || !data.d) {
+          DATA_NOTE = 'Could not read list ' + TRACKER + '.';
+          TRACKER_ITEMS = [];
+          if (cb) cb();
+          return;
+        }
+        all = all.concat(data.d.results || []);
+        DATA_NOTE = 'Loaded ' + all.length + ' tracker projects…';
+        render();
+        if (data.d.__next) { page(data.d.__next); return; }
+        TRACKER_ITEMS = all.map(mapTrackerItem);
+        all.forEach(function (it) {
+          META[it.Id] = { title: it.Title || '', created: it.Created, modified: it.Modified };
+        });
+        DATA_NOTE = TRACKER_ITEMS.length ? '' : 'Tracker list returned 0 rows.';
+        if (cb) cb();
+      });
+    }
+    page(url);
+  }
+
   function ensureTrackerData(cb) {
     syncProjectsFromPage();
     if (projects().length) {
@@ -836,18 +907,9 @@
       cb();
       return;
     }
-    if (typeof window.loadData === 'function') {
-      DATA_NOTE = 'Loading from SharePoint…';
-      render();
-      window.loadData(function () {
-        syncProjectsFromPage();
-        DATA_NOTE = projects().length ? '' : 'SharePoint returned 0 rows (check access / list name).';
-        cb();
-      }, true);
-      return;
-    }
-    DATA_NOTE = 'loadData() not found — deploy latest fne.html with dashboard loader.';
-    cb();
+    DATA_NOTE = 'Loading tracker from SharePoint…';
+    render();
+    loadTrackerDirect(cb);
   }
 
   function loadMeta(cb) {
@@ -869,7 +931,13 @@
     var url = site() + "/_api/web/lists/getbytitle('" + encodeURIComponent(REG_LIST) + "')/items?$select=" + encodeURIComponent(sel) + '&$top=5000&$orderby=Id desc';
     if (typeof spGet !== 'function') { REG_ROWS = []; if (cb) cb(); return; }
     spGet(url, function (err, data) {
-      REG_ROWS = (!err && data && data.d) ? data.d.results.map(mapReg) : [];
+      if (err || !data || !data.d) {
+        REG_OK = false;
+        REG_ROWS = [];
+      } else {
+        REG_OK = true;
+        REG_ROWS = data.d.results.map(mapReg);
+      }
       if (cb) cb();
     });
   }
@@ -911,16 +979,13 @@
   window.fkeSetPeriodWeek = function (w) { PERIOD_WEEK = w; render(); };
   window.fkeReloadTracker = function () {
     VERSION_CACHE = {};
-    if (typeof window.loadData === 'function') {
-      DATA_NOTE = 'Reloading…';
+    TRACKER_ITEMS = [];
+    DATA_NOTE = 'Reloading tracker…';
+    render();
+    loadTrackerDirect(function () {
       render();
-      window.loadData(function () {
-        syncProjectsFromPage();
-        DATA_NOTE = '';
-        render();
-        refresh(function () { render(); });
-      }, true);
-    } else alert('Update FNE2.aspx HTML so dashboard loadData is available.');
+      refresh(function () { render(); });
+    });
   };
   window.fkeOv = function (kpi, id, act) { setOverride(kpi, id, act); };
   window.fkeInfo = function (id, kpi) {
@@ -999,4 +1064,4 @@
     if (typeof applyKpiNavVisibility === 'function') applyKpiNavVisibility();
   };
 })();
-// END fne-kpi-escalation.js v20261228d
+// END fne-kpi-escalation.js v20261228e
