@@ -10,7 +10,7 @@
   var W_KPI2 = 0.15;
   var W_KPI3 = 0.15;
   var SELECT_MGR = '';
-  var PERIOD_MODE = 'all';
+  var PERIOD_MODE = 'year';
   var PERIOD_YEAR = new Date().getFullYear();
   var PERIOD_QUARTER = Math.floor(new Date().getMonth() / 3) + 1;
   var PERIOD_MONTH = new Date().getMonth() + 1;
@@ -26,6 +26,8 @@
   var VERSIONS_ARMED = false;
   var DRILL = null;
   var KPI_GRID_API = null;
+  var KPI_VISIBLE = false;
+  var ITEM_FROM_KPI = false;
   var KPI5_ADJ_WEIGHT = 5;
 
   var TF = {
@@ -109,10 +111,14 @@
     }
     return null;
   }
+  function expectedRfsOf(item) {
+    if (!item) return null;
+    return item.expectedRFS || item.Expected_x0020_RSF_x0020_Date || null;
+  }
   function itemMatchesPeriod(item) {
     var b = periodBounds();
     if (!b) return true;
-    var exp = day(item.expectedRFS);
+    var exp = day(expectedRfsOf(item));
     return !!(exp && exp >= b.from && exp <= b.to);
   }
   function regMatchesPeriod(r) {
@@ -127,17 +133,30 @@
   function site() { return window.SP_SITE || 'http://sharedspaces:8081/sites/FGKA'; }
   function pad(x) { return String(x).length < 2 ? '0' + x : String(x); }
   function day(iso) {
-    if (typeof fneParseSpDate === 'function') {
-      var d = fneParseSpDate(iso);
-      if (d) return d;
+    if (iso == null || iso === '' || iso === '—') return null;
+    if (typeof window.fneParseSpDate === 'function') {
+      var parsed = window.fneParseSpDate(iso);
+      if (parsed && /^\d{4}-\d{2}-\d{2}$/.test(parsed)) return parsed;
     }
-    if (!iso) return null;
-    var m = String(iso).match(/\/Date\((-?\d+)/);
+    if (iso instanceof Date) {
+      if (isNaN(iso)) return null;
+      return iso.getFullYear() + '-' + pad(iso.getMonth() + 1) + '-' + pad(iso.getDate());
+    }
+    if (typeof iso === 'object') return day(iso.Value || iso.value || iso.Title || null);
+    var s = String(iso).trim();
+    if (!s) return null;
+    var m = s.match(/\/Date\((-?\d+)/);
     if (m) {
       var dt = new Date(parseInt(m[1], 10));
-      if (!isNaN(dt)) return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+      if (!isNaN(dt)) return dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate());
     }
-    var d2 = new Date(iso);
+    m = s.match(/datetime;#(\d{4}-\d{2}-\d{2})/i);
+    if (m) return m[1];
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+    if (m) return m[3] + '-' + pad(m[2]) + '-' + pad(m[1]);
+    var d2 = new Date(s);
     if (isNaN(d2)) return null;
     return d2.getFullYear() + '-' + pad(d2.getMonth() + 1) + '-' + pad(d2.getDate());
   }
@@ -209,11 +228,11 @@
 
   function injectCss() {
     var old = $('fkeCss');
-    if (old && old.getAttribute('data-v') === '20261228h') return;
+    if (old && old.getAttribute('data-v') === '20261228k') return;
     if (old) old.parentNode.removeChild(old);
     var st = document.createElement('style');
     st.id = 'fkeCss';
-    st.setAttribute('data-v', '20261228h');
+    st.setAttribute('data-v', '20261228k');
     st.textContent =
       '#fkeRoot{color:var(--t1);padding:.25rem 0 1.5rem}' +
       '#fkeRoot .fke-head h2{margin:0 0 .25rem;font-size:1.2rem;font-weight:800;color:var(--acc)}' +
@@ -253,6 +272,14 @@
       '#fkeRoot .fke-chip strong{color:var(--acc)}' +
       '#fkeRoot .fke-chip:hover{border-color:var(--border-s)}' +
       '#fkeKpiGrid{height:560px;width:100%;margin-top:.7rem}' +
+      '#fkeKpiGrid .ag-cell[col-id="fke_actions"],#fkeKpiGrid .ag-cell[col-id="fke_actions"] .ag-cell-wrapper,#fkeKpiGrid .ag-cell[col-id="fke_actions"] .ag-cell-value{overflow:visible!important;max-width:none!important;text-overflow:clip!important;white-space:nowrap!important}' +
+      '#fkeKpiGrid .fke-actions{display:flex;align-items:center;gap:.2rem;white-space:nowrap}' +
+      '#fkeKpiGrid .ag-header-cell.fke-rfs-head{background:rgba(37,99,235,.16)!important}' +
+      '#fkeKpiGrid .ag-cell.fke-rfs-exp{background:rgba(37,99,235,.12)!important;font-weight:700}' +
+      '#fkeKpiGrid .ag-cell.fke-rfs-act{background:rgba(13,148,136,.12)!important;font-weight:700}' +
+      '#fkeKpiGrid .ag-cell.fke-rfs-ok{background:rgba(34,197,94,.18)!important;color:#15803d!important;font-weight:700}' +
+      '#fkeKpiGrid .ag-cell.fke-rfs-late{background:rgba(239,68,68,.16)!important;color:#dc2626!important;font-weight:700}' +
+      '#fkeKpiGrid .ag-cell.fke-rfs-miss{background:rgba(245,158,11,.16)!important;color:#b45309!important;font-weight:700}' +
       '.fne-ag-set-filter{padding:.5rem;min-width:200px;max-width:260px}' +
       '.fne-ag-set-search{width:100%;box-sizing:border-box;margin-bottom:.45rem;padding:.35rem .5rem;border:1px solid var(--border);border-radius:8px;font-size:.75rem;background:var(--bg-card);color:var(--t1)}' +
       '.fne-ag-set-list{max-height:180px;overflow-y:auto;display:flex;flex-direction:column;gap:.2rem}' +
@@ -273,7 +300,7 @@
       content.appendChild(view);
     }
     if (view && !$('fkeRoot')) view.innerHTML = '<div id="fkeRoot"></div>';
-    if (view) view.style.display = 'block';
+    if (view && KPI_VISIBLE) view.style.display = 'block';
     return $('fkeRoot');
   }
   function hideOthers() {
@@ -331,7 +358,7 @@
     }
     var b = periodBounds();
     var btxt = b ? (b.from + ' → ' + b.to) : 'All dates';
-    html += '<div><label>Expected RFS range</label><div class="fke-note" style="margin:0;padding:.4rem 0">' + h(btxt) + '</div></div>';
+    html += '<div><label>Expected RFS Date</label><div class="fke-note" style="margin:0;padding:.4rem 0">' + h(btxt) + '</div></div>';
     html += '<div><button type="button" class="export-btn" onclick="fkeReloadTracker()">Reload tracker data</button></div></div>';
     return html;
   }
@@ -350,7 +377,7 @@
 
   function kpi1Row(item) {
     if (isExcludedStatus(item.requestStatus)) return { bucket: 'ignored', inKpi: false };
-    var exp = day(item.expectedRFS);
+    var exp = day(expectedRfsOf(item));
     var act = day(item.rfsBaseline);
     var t = today();
     if (isCompleted(item.requestStatus)) {
@@ -376,7 +403,7 @@
       var defIn = r.inKpi;
       var inKpi = ovAction('kpi1', item.id, defIn);
       if (o[String(item.id)] === 'include' && !defIn && (r.bucket === 'excluded' || r.bucket === 'ipOnTime')) {
-        if (r.bucket === 'ipOnTime' && day(item.expectedRFS) && today() > day(item.expectedRFS)) {
+        if (r.bucket === 'ipOnTime' && day(expectedRfsOf(item)) && today() > day(expectedRfsOf(item))) {
           r = { bucket: 'ipBreached', inKpi: true };
           inKpi = true;
         } else if (r.bucket === 'excluded' && isCompleted(item.requestStatus)) inKpi = false;
@@ -518,7 +545,7 @@
   function preloadVersions(ids, done) {
     var i = 0;
     var active = 0;
-    var limit = 4;
+    var limit = 8;
     KPI2_STATE.total = ids.length;
     KPI2_STATE.done = 0;
     function pump() {
@@ -529,7 +556,11 @@
           loadVersions(id, function () {
             active--;
             KPI2_STATE.done++;
-            if (KPI2_STATE.done % 15 === 0 || KPI2_STATE.done === ids.length) render();
+            if (KPI2_STATE.done % 25 === 0 || KPI2_STATE.done === ids.length) {
+              var note = document.getElementById('fkeVerNote');
+              if (note) note.textContent = 'Checking version history ' + KPI2_STATE.done + ' / ' + ids.length + '…';
+              else if (KPI_VISIBLE && !DRILL) render();
+            }
             pump();
           });
         })(ids[i++]);
@@ -660,10 +691,12 @@
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function rowActions(kpi, id, inKpi) {
-    return '<button type="button" class="ibtn" title="Open tracker item" onclick="fkeOpenItem(' + id + ')">(i)</button>' +
+  function rowActions(kpi, id) {
+    return '<div class="fke-actions">' +
+      '<button type="button" class="ibtn" title="Open tracker item" onclick="fkeOpenItem(' + id + ')">(i)</button>' +
       '<button type="button" class="mini" onclick="fkeOv(\'' + kpi + '\',' + id + ',\'exclude\')">Ignore</button>' +
-      (inKpi ? '' : '<button type="button" class="mini" onclick="fkeOv(\'' + kpi + '\',' + id + ',\'include\')">Include</button>');
+      '<button type="button" class="mini" onclick="fkeOv(\'' + kpi + '\',' + id + ',\'include\')">Include</button>' +
+      '</div>';
   }
 
   function chip(label, count, kpi, key) {
@@ -698,7 +731,7 @@
         '<button type="button" class="export-btn" onclick="fkeArmVersions()">Calculate KPI 2 and 3</button></div>';
     }
     var loadNote = k.pending.length
-      ? '<p class="fke-note">Checking version history ' + KPI2_STATE.done + ' / ' + (KPI2_STATE.total || k.pending.length) + '…</p>'
+      ? '<p class="fke-note" id="fkeVerNote">Checking version history ' + KPI2_STATE.done + ' / ' + (KPI2_STATE.total || k.pending.length) + '…</p>'
       : '';
     var missed = k.total - k.met;
     return '<div class="fke-panel fke-break" id="fkeKpi2"><h3>KPI 2 — Feasibility response · 15%</h3>' +
@@ -752,7 +785,7 @@
           requestStatus: p.requestStatus || '—',
           bucket: x.r.bucket,
           inKpi: x.inKpi ? 'Yes' : 'No',
-          expectedRFS: day(p.expectedRFS) || '',
+          expectedRFS: day(expectedRfsOf(p)) || '',
           rfsBaseline: day(p.rfsBaseline) || '',
           criticalProjects: p.criticalProjects || '—',
           startDate: day(p.startDate) || '',
@@ -771,6 +804,8 @@
           customerName: p.customerName || '—',
           requestStatus: p.requestStatus || '—',
           startDate: day(p.startDate) || '',
+          expectedRFS: day(expectedRfsOf(p)) || '',
+          rfsBaseline: day(p.rfsBaseline) || '',
           due: x.row.due || '',
           response: x.row.response || '',
           met: x.row.met ? 'Yes' : 'No',
@@ -790,6 +825,8 @@
           customerName: p.customerName || '—',
           requestStatus: p.requestStatus || '—',
           lastComment: x.row.lastComment || '',
+          expectedRFS: day(expectedRfsOf(p)) || '',
+          rfsBaseline: day(p.rfsBaseline) || '',
           due: x.row.due || '',
           met: x.row.met ? 'Yes' : 'No',
           inKpi: 'Yes',
@@ -821,8 +858,27 @@
       if (row.projectId) wrap.innerHTML = '<button type="button" class="ibtn" onclick="fkeOpenItem(' + row.projectId + ')">(i)</button>';
       return wrap;
     }
-    wrap.innerHTML = rowActions(row.kpi, row.id, row.inKpi === 'Yes');
+    wrap.innerHTML = rowActions(row.kpi, row.id);
     return wrap;
+  }
+
+  function rfsTone(row, kind) {
+    var exp = day(row && row.expectedRFS);
+    var act = day(row && row.rfsBaseline);
+    var status = String((row && row.requestStatus) || '').toLowerCase();
+    var completed = status.indexOf('complet') >= 0;
+    var inProg = status.indexOf('progress') >= 0;
+    if (kind === 'expected') {
+      if (!exp) return 'fke-rfs-miss';
+      if (completed && act && act > exp) return 'fke-rfs-late';
+      if (inProg && today() > exp) return 'fke-rfs-late';
+      if (completed && act && act <= exp) return 'fke-rfs-ok';
+      return 'fke-rfs-exp';
+    }
+    if (!act) return 'fke-rfs-miss';
+    if (exp && act > exp) return 'fke-rfs-late';
+    if (exp && act <= exp) return 'fke-rfs-ok';
+    return 'fke-rfs-act';
   }
 
   function kpiSetFilter() {
@@ -851,16 +907,26 @@
         },
         browserDatePicker: true
       };
+      if (col.field === 'expectedRFS' || col.field === 'rfsBaseline') {
+        col.headerClass = 'fke-rfs-head';
+        col.cellClass = function (p) { return rfsTone(p.data, col.field === 'expectedRFS' ? 'expected' : 'actual'); };
+        col.minWidth = col.field === 'expectedRFS' ? 155 : 150;
+      }
       return col;
     }
     var action = {
-      headerName: '',
+      headerName: 'Actions',
       colId: 'fke_actions',
-      width: 150,
+      width: 230,
+      minWidth: 220,
       pinned: 'left',
+      lockPinned: true,
+      lockPosition: 'left',
+      suppressSizeToFit: true,
       sortable: false,
       filter: false,
-      cellRenderer: kpiActionRenderer
+      cellRenderer: kpiActionRenderer,
+      cellStyle: { overflow: 'visible', textOverflow: 'clip', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center' }
     };
     if (DRILL.kpi === 'kpi5') {
       return [
@@ -892,6 +958,8 @@
     } else if (DRILL.kpi === 'kpi2') {
       cols.push(
         dt({ field: 'startDate', headerName: 'Received Date', width: 140 }),
+        dt({ field: 'expectedRFS', headerName: 'Expected RFS Date', width: 160 }),
+        dt({ field: 'rfsBaseline', headerName: 'Actual RFS Date', width: 150 }),
         dt({ field: 'due', headerName: 'Due', width: 120 }),
         dt({ field: 'response', headerName: 'First response', width: 140 }),
         ms({ field: 'met', headerName: 'Met', width: 90 })
@@ -899,6 +967,8 @@
     } else {
       cols.push(
         dt({ field: 'lastComment', headerName: 'Last comment', width: 140 }),
+        dt({ field: 'expectedRFS', headerName: 'Expected RFS Date', width: 160 }),
+        dt({ field: 'rfsBaseline', headerName: 'Actual RFS Date', width: 150 }),
         dt({ field: 'due', headerName: 'Due by', width: 120 }),
         ms({ field: 'met', headerName: 'OK today', width: 110 })
       );
@@ -1134,7 +1204,6 @@
         }
         all = all.concat(data.d.results || []);
         DATA_NOTE = 'Loaded ' + all.length + ' tracker projects…';
-        render();
         if (data.d.__next) { page(data.d.__next); return; }
         TRACKER_ITEMS = all.map(mapTrackerItem);
         all.forEach(function (it) {
@@ -1147,9 +1216,21 @@
     page(url);
   }
 
-  function ensureTrackerData(cb) {
+  function adoptCachedTracker() {
+    var raw = window.FNE_RAW_ITEMS;
+    if (Array.isArray(raw) && raw.length) {
+      TRACKER_ITEMS = raw.map(mapTrackerItem);
+      raw.forEach(function (it) {
+        META[it.Id] = { title: it.Title || '', created: it.Created, modified: it.Modified };
+      });
+      return true;
+    }
     syncProjectsFromPage();
-    if (projects().length) {
+    return projects().length > 0;
+  }
+
+  function ensureTrackerData(cb) {
+    if (adoptCachedTracker()) {
       DATA_NOTE = '';
       cb();
       return;
@@ -1160,10 +1241,10 @@
   }
 
   function loadMeta(cb) {
+    if (Object.keys(META).length) { if (cb) cb(); return; }
     var url = site() + "/_api/web/lists/getbytitle('" + encodeURIComponent(TRACKER) + "')/items?$select=Id,Title,Created,Modified&$top=5000";
     if (typeof spGet !== 'function') { if (cb) cb(); return; }
     spGet(url, function (err, data) {
-      META = {};
       if (!err && data && data.d && data.d.results) {
         data.d.results.forEach(function (it) {
           META[it.Id] = { title: it.Title || '', created: it.Created, modified: it.Modified };
@@ -1232,28 +1313,62 @@
     DRILL = null;
     render();
   };
+  function hookCancelBackToKpi() {
+    if (window.__fkeCancelHooked || typeof window.fneCancelForm !== 'function') return;
+    var orig = window.fneCancelForm;
+    window.__fkeCancelHooked = true;
+    window.fneCancelForm = function () {
+      if (ITEM_FROM_KPI) {
+        ITEM_FROM_KPI = false;
+        var form = $('viewFneForm');
+        if (form) form.style.display = 'none';
+        window.fkeShowMain(document.getElementById('navKpiEscalation'));
+        return;
+      }
+      return orig.apply(this, arguments);
+    };
+  }
+
   window.fkeOpenItem = function (id) {
     id = parseInt(id, 10);
     if (!id) return;
-    var kpiView = $('viewKpiEscalation');
-    if (kpiView) kpiView.style.display = 'none';
-    if (typeof window.fneEnsureList === 'function') window.fneEnsureList();
-    var tries = 0;
-    function openNow() {
-      tries++;
-      if (typeof window.fneOpenForm !== 'function') {
-        if (tries < 16) setTimeout(openNow, 250);
-        return;
-      }
-      window.fneOpenForm(id, true);
+    hookCancelBackToKpi();
+    ITEM_FROM_KPI = true;
+    KPI_VISIBLE = false;
+    ['viewKpiEscalation', 'viewDashboard', 'viewAnalytics', 'viewFneList', 'viewFneBulkUpload'].forEach(function (vid) {
+      var el = $(vid);
+      if (el) el.style.display = 'none';
+    });
+    function showForm() {
+      if (typeof window.fneOpenForm === 'function') window.fneOpenForm(id, true);
       if (typeof window.showFneView === 'function') {
         window.showFneView('form', document.getElementById('navFneForm'));
       }
+      var form = $('viewFneForm');
+      if (form) form.style.display = 'block';
+      var kpi = $('viewKpiEscalation');
+      if (kpi) kpi.style.display = 'none';
     }
-    setTimeout(openNow, 400);
+    if (typeof window.fneLoadList === 'function') {
+      var tries = 0;
+      function waitList() {
+        tries++;
+        var done = false;
+        window.fneLoadList(false, function () { done = true; showForm(); });
+        if (!done && tries < 25) setTimeout(waitList, 200);
+        else if (!done) showForm();
+      }
+      waitList();
+    } else {
+      showForm();
+    }
   };
   window.fkeSetPeriodMode = function (m) { PERIOD_MODE = m; render(); };
-  window.fkeSetPeriodYear = function (y) { PERIOD_YEAR = y; render(); };
+  window.fkeSetPeriodYear = function (y) {
+    PERIOD_YEAR = y;
+    if (PERIOD_MODE === 'all') PERIOD_MODE = 'year';
+    render();
+  };
   window.fkeSetPeriodQuarter = function (q) { PERIOD_QUARTER = q; render(); };
   window.fkeSetPeriodMonth = function (m) { PERIOD_MONTH = m; render(); };
   window.fkeSetPeriodWeek = function (w) { PERIOD_WEEK = w; render(); };
@@ -1313,6 +1428,8 @@
     document.querySelectorAll('.nav-item').forEach(function (n) { n.classList.remove('active'); });
     if (navEl) navEl.classList.add('active');
     injectCss();
+    KPI_VISIBLE = true;
+    ITEM_FROM_KPI = false;
     hideOthers();
     var view = $('viewKpiEscalation');
     if (view) view.style.display = 'block';
@@ -1328,4 +1445,4 @@
     if (typeof applyKpiNavVisibility === 'function') applyKpiNavVisibility();
   };
 })();
-// END fne-kpi-escalation.js v20261228h
+// END fne-kpi-escalation.js v20261228k
