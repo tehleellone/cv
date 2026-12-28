@@ -22,7 +22,10 @@
   var REG_ITEM_TYPE = '';
   var META = {};
   var VERSION_CACHE = {};
-  var KPI2_STATE = { loading: false, ready: false };
+  var KPI2_STATE = { loading: false, ready: false, done: 0, total: 0 };
+  var VERSIONS_ARMED = false;
+  var DRILL = null;
+  var KPI_GRID_API = null;
   var KPI5_ADJ_WEIGHT = 5;
 
   var TF = {
@@ -109,11 +112,8 @@
   function itemMatchesPeriod(item) {
     var b = periodBounds();
     if (!b) return true;
-    function inR(d) { return d && d >= b.from && d <= b.to; }
-    if (inR(day(item.startDate)) || inR(day(item.expectedRFS)) || inR(day(item.rfsBaseline))) return true;
-    var t = today();
-    if (isInProgress(item.requestStatus) && t >= b.from && t <= b.to) return true;
-    return false;
+    var exp = day(item.expectedRFS);
+    return !!(exp && exp >= b.from && exp <= b.to);
   }
   function regMatchesPeriod(r) {
     var b = periodBounds();
@@ -209,11 +209,11 @@
 
   function injectCss() {
     var old = $('fkeCss');
-    if (old && old.getAttribute('data-v') === '20261228e') return;
+    if (old && old.getAttribute('data-v') === '20261228h') return;
     if (old) old.parentNode.removeChild(old);
     var st = document.createElement('style');
     st.id = 'fkeCss';
-    st.setAttribute('data-v', '20261228e');
+    st.setAttribute('data-v', '20261228h');
     st.textContent =
       '#fkeRoot{color:var(--t1);padding:.25rem 0 1.5rem}' +
       '#fkeRoot .fke-head h2{margin:0 0 .25rem;font-size:1.2rem;font-weight:800;color:var(--acc)}' +
@@ -248,6 +248,17 @@
       '#fkeRoot .fke-formula{background:var(--bg-secondary);border:1px solid var(--border);border-radius:10px;padding:.7rem .9rem;margin:0 0 1rem;font-size:.8rem;color:var(--t2)}' +
       '#fkeRoot .fke-break{scroll-margin-top:1rem}' +
       '#fkeRoot .fke-mgrlink{color:var(--acc);cursor:pointer;font-weight:700;background:none;border:0;padding:0}' +
+      '#fkeRoot .fke-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.55rem 0 0}' +
+      '#fkeRoot .fke-chip{border:1px solid var(--border);background:var(--bg-input);color:var(--t1);border-radius:999px;padding:.28rem .7rem;font-size:.76rem;cursor:pointer}' +
+      '#fkeRoot .fke-chip strong{color:var(--acc)}' +
+      '#fkeRoot .fke-chip:hover{border-color:var(--border-s)}' +
+      '#fkeKpiGrid{height:560px;width:100%;margin-top:.7rem}' +
+      '.fne-ag-set-filter{padding:.5rem;min-width:200px;max-width:260px}' +
+      '.fne-ag-set-search{width:100%;box-sizing:border-box;margin-bottom:.45rem;padding:.35rem .5rem;border:1px solid var(--border);border-radius:8px;font-size:.75rem;background:var(--bg-card);color:var(--t1)}' +
+      '.fne-ag-set-list{max-height:180px;overflow-y:auto;display:flex;flex-direction:column;gap:.2rem}' +
+      '.fne-ag-set-option{display:flex;align-items:center;gap:.35rem;font-size:.75rem;cursor:pointer;padding:.15rem 0}' +
+      '.fne-ag-set-actions{display:flex;gap:.35rem;margin-top:.45rem}' +
+      '.fne-ag-set-actions button{flex:1;padding:.25rem .4rem;font-size:.68rem;font-weight:700;border:1px solid var(--border);border-radius:6px;background:var(--nab);color:var(--acc);cursor:pointer}' +
       '@media(max-width:980px){#fkeRoot .fke-tiles{grid-template-columns:repeat(2,minmax(140px,1fr))}}';
     document.head.appendChild(st);
   }
@@ -320,7 +331,7 @@
     }
     var b = periodBounds();
     var btxt = b ? (b.from + ' → ' + b.to) : 'All dates';
-    html += '<div><label>Range</label><div class="fke-note" style="margin:0;padding:.4rem 0">' + h(btxt) + '</div></div>';
+    html += '<div><label>Expected RFS range</label><div class="fke-note" style="margin:0;padding:.4rem 0">' + h(btxt) + '</div></div>';
     html += '<div><button type="button" class="export-btn" onclick="fkeReloadTracker()">Reload tracker data</button></div></div>';
     return html;
   }
@@ -506,11 +517,26 @@
 
   function preloadVersions(ids, done) {
     var i = 0;
-    function next() {
-      if (i >= ids.length) { done(); return; }
-      loadVersions(ids[i], function () { i++; next(); });
+    var active = 0;
+    var limit = 4;
+    KPI2_STATE.total = ids.length;
+    KPI2_STATE.done = 0;
+    function pump() {
+      if (i >= ids.length && active === 0) { done(); return; }
+      while (active < limit && i < ids.length) {
+        (function (id) {
+          active++;
+          loadVersions(id, function () {
+            active--;
+            KPI2_STATE.done++;
+            if (KPI2_STATE.done % 15 === 0 || KPI2_STATE.done === ids.length) render();
+            pump();
+          });
+        })(ids[i++]);
+      }
     }
-    next();
+    if (!ids.length) { done(); return; }
+    pump();
   }
 
   function calcKpi2() {
@@ -525,10 +551,14 @@
         if (overrides().kpi2[String(item.id)] === 'include') row.inScope = true;
         else return;
       }
+      if (!v) {
+        ids.push(item.id);
+        rows.push({ item: item, row: row, pending: true });
+        return;
+      }
       total++;
       if (row.met) met++;
       rows.push({ item: item, row: row });
-      if (!v) ids.push(item.id);
     });
     return { met: met, total: total, pct: total ? Math.round((met / total) * 1000) / 10 : null, rows: rows, pending: ids };
   }
@@ -542,10 +572,14 @@
       var v = VERSION_CACHE[item.id];
       var row = calcKpi3Row(item, v);
       if (!row.inScope) return;
+      if (!v) {
+        ids.push(item.id);
+        rows.push({ item: item, row: row, pending: true });
+        return;
+      }
       total++;
       if (row.met) met++;
       rows.push({ item: item, row: row });
-      if (!v) ids.push(item.id);
     });
     return { met: met, total: total, pct: total ? Math.round((met / total) * 1000) / 10 : null, rows: rows, pending: ids };
   }
@@ -627,83 +661,294 @@
   }
 
   function rowActions(kpi, id, inKpi) {
-    return '<button type="button" class="ibtn" title="Details" onclick="fkeInfo(' + id + ',\'' + kpi + '\')">(i)</button>' +
+    return '<button type="button" class="ibtn" title="Open tracker item" onclick="fkeOpenItem(' + id + ')">(i)</button>' +
       '<button type="button" class="mini" onclick="fkeOv(\'' + kpi + '\',' + id + ',\'exclude\')">Ignore</button>' +
       (inKpi ? '' : '<button type="button" class="mini" onclick="fkeOv(\'' + kpi + '\',' + id + ',\'include\')">Include</button>');
   }
 
+  function chip(label, count, kpi, key) {
+    return '<button type="button" class="fke-chip" onclick="fkeDrill(\'' + kpi + '\',\'' + key + '\')">' +
+      h(label) + ' <strong>' + count + '</strong></button>';
+  }
+
   function renderKpi1() {
     var k = calcKpi1();
-    var html = '<div class="fke-panel fke-break" id="fkeKpi1"><h3>KPI 1 — On-time delivery · 70%</h3>' +
-      '<p class="fke-note"><span class="ibtn" title="In Progress past Expected RFS counts as breached.">(i)</span> ' +
-      'On-time completed ÷ (on-time + completed late + in-progress late). Critical ×1.5 in the weighted %. In-progress still on time and excluded dates stay out of the %.</p>' +
+    return '<div class="fke-panel fke-break" id="fkeKpi1"><h3>KPI 1 — On-time delivery · 70%</h3>' +
+      '<p class="fke-note">On-time completed ÷ (on-time + completed late + in-progress late). Click a count to open only those projects.</p>' +
       '<div class="fke-score">' + pctStr(k.wPct != null ? k.wPct : k.pct) +
       ' <span style="font-size:.9rem;font-weight:600">plain ' + pctStr(k.pct) + ' · ' + frac(k.num, k.den) + '</span></div>' +
-      '<p class="fke-note">On-time ' + k.counts.onTime + ' · Completed late ' + k.counts.compBreached +
-      ' · In-progress late ' + k.counts.ipBreached + ' · In-progress on time ' + k.counts.ipOnTime + ' · Excluded ' + k.counts.excluded + '</p>';
-    html += '<div class="scroll"><table class="fke"><thead><tr><th>FES / Customer</th><th>Manager</th><th>Status</th><th>Exp RFS</th><th>Act RFS</th><th>Bucket</th><th></th></tr></thead><tbody>';
-    if (!k.rows.length) html += '<tr><td colspan="7">No projects in this filter.</td></tr>';
-    k.rows.forEach(function (x) {
-      var p = x.item;
-      var badge = x.inKpi ? '<span class="badge b-green">In %</span>' : '<span class="badge b-amber">Out</span>';
-      html += '<tr><td>' + h(meta(p.id).title || p.customerName) + '</td><td>' + h(p.fneManager) + '</td><td>' + h(p.requestStatus) +
-        '</td><td>' + fmt(p.expectedRFS) + '</td><td>' + fmt(p.rfsBaseline) + '</td><td>' + badge + ' ' + h(x.r.bucket) + '</td><td>' +
-        rowActions('kpi1', p.id, x.inKpi) + '</td></tr>';
-    });
-    return html + '</tbody></table></div></div>';
+      '<div class="fke-chips">' +
+      chip('On time', k.counts.onTime, 'kpi1', 'onTime') +
+      chip('Completed late', k.counts.compBreached, 'kpi1', 'compBreached') +
+      chip('In progress late', k.counts.ipBreached, 'kpi1', 'ipBreached') +
+      chip('In progress on time', k.counts.ipOnTime, 'kpi1', 'ipOnTime') +
+      chip('Excluded', k.counts.excluded, 'kpi1', 'excluded') +
+      '</div></div>';
+  }
+
+  function versionScopeReady() {
+    return VERSIONS_ARMED || !!SELECT_MGR || PERIOD_MODE !== 'all';
   }
 
   function renderKpi2() {
     var k = calcKpi2();
-    var loadNote = KPI2_STATE.loading ? '<p class="fke-note">Loading version history…</p>' :
-      (k.pending.length ? '<p class="fke-note">Version history still loading for ' + k.pending.length + ' projects.</p>' : '');
-    var html = '<div class="fke-panel fke-break" id="fkeKpi2"><h3>KPI 2 — Feasibility response · 15%</h3>' +
-      '<p class="fke-note"><span class="ibtn">(i)</span> After Received date, FNE Manager must change Request Type, Request Status, Expected RFS, or Implementation Start within <strong>1 UAE working day</strong>.</p>' +
-      loadNote + '<div class="fke-score">' + pctStr(k.pct) + ' <span style="font-size:.9rem;font-weight:600">(' + frac(k.met, k.total) + ')</span></div>';
-    html += '<div class="scroll"><table class="fke"><thead><tr><th>ID</th><th>Customer</th><th>Manager</th><th>Received</th><th>Due</th><th>First response</th><th>Met</th><th></th></tr></thead><tbody>';
-    if (!k.rows.length) html += '<tr><td colspan="8">No in-scope projects in this filter.</td></tr>';
-    k.rows.forEach(function (x) {
-      var r = x.row;
-      html += '<tr><td>' + x.item.id + '</td><td>' + h(x.item.customerName) + '</td><td>' + h(x.item.fneManager) +
-        '</td><td>' + fmt(x.item.startDate) + '</td><td>' + h(r.due) + '</td><td>' + h(r.response || '—') + '</td><td>' +
-        (r.met ? '<span class="badge b-green">Yes</span>' : '<span class="badge b-red">No</span>') + '</td><td>' +
-        rowActions('kpi2', x.item.id, true) + '</td></tr>';
-    });
-    return html + '</tbody></table></div></div>';
+    if (!versionScopeReady()) {
+      return '<div class="fke-panel fke-break" id="fkeKpi2"><h3>KPI 2 — Feasibility response · 15%</h3>' +
+        '<p class="fke-note">This check reads version history. Pick a manager or a period first, or calculate the current team filter.</p>' +
+        '<button type="button" class="export-btn" onclick="fkeArmVersions()">Calculate KPI 2 and 3</button></div>';
+    }
+    var loadNote = k.pending.length
+      ? '<p class="fke-note">Checking version history ' + KPI2_STATE.done + ' / ' + (KPI2_STATE.total || k.pending.length) + '…</p>'
+      : '';
+    var missed = k.total - k.met;
+    return '<div class="fke-panel fke-break" id="fkeKpi2"><h3>KPI 2 — Feasibility response · 15%</h3>' +
+      '<p class="fke-note">Respond within 1 UAE working day. Click a count to open only those projects.</p>' +
+      loadNote + '<div class="fke-score">' + (k.pending.length && !k.total ? '…' : pctStr(k.pct)) +
+      ' <span style="font-size:.9rem;font-weight:600">(' + frac(k.met, k.total) + ')</span></div>' +
+      '<div class="fke-chips">' +
+      chip('Responded on time', k.met, 'kpi2', 'met') +
+      chip('Missed', missed < 0 ? 0 : missed, 'kpi2', 'miss') +
+      '</div></div>';
   }
 
   function renderKpi3() {
     var k = calcKpi3();
-    var html = '<div class="fke-panel fke-break" id="fkeKpi3"><h3>KPI 3 — Comment cadence · 15%</h3>' +
-      '<p class="fke-note"><span class="ibtn">(i)</span> In Progress projects need a comment update every <strong>3 UAE working days</strong>.</p>' +
-      '<div class="fke-score">' + pctStr(k.pct) + ' <span style="font-size:.9rem;font-weight:600">(' + frac(k.met, k.total) + ')</span></div>';
-    html += '<div class="scroll"><table class="fke"><thead><tr><th>ID</th><th>Customer</th><th>Manager</th><th>Last comment</th><th>Due by</th><th>OK today</th><th></th></tr></thead><tbody>';
-    if (!k.rows.length) html += '<tr><td colspan="7">No In Progress projects in this filter.</td></tr>';
-    k.rows.forEach(function (x) {
-      var r = x.row;
-      html += '<tr><td>' + x.item.id + '</td><td>' + h(x.item.customerName) + '</td><td>' + h(x.item.fneManager) +
-        '</td><td>' + h(r.lastComment || '—') + '</td><td>' + h(r.due) + '</td><td>' +
-        (r.met ? '<span class="badge b-green">Yes</span>' : '<span class="badge b-red">No</span>') + '</td><td>' +
-        rowActions('kpi3', x.item.id, true) + '</td></tr>';
-    });
-    return html + '</tbody></table></div></div>';
+    if (!versionScopeReady()) {
+      return '<div class="fke-panel fke-break" id="fkeKpi3"><h3>KPI 3 — Comment cadence · 15%</h3>' +
+        '<p class="fke-note">Comment history is checked after you pick a manager or period, or after Calculate.</p></div>';
+    }
+    var missed = k.total - k.met;
+    return '<div class="fke-panel fke-break" id="fkeKpi3"><h3>KPI 3 — Comment cadence · 15%</h3>' +
+      '<p class="fke-note">In Progress comments every 3 UAE working days. Click a count to open only those projects.</p>' +
+      '<div class="fke-score">' + (k.pending.length && !k.total ? '…' : pctStr(k.pct)) +
+      ' <span style="font-size:.9rem;font-weight:600">(' + frac(k.met, k.total) + ')</span></div>' +
+      '<div class="fke-chips">' +
+      chip('Current', k.met, 'kpi3', 'met') +
+      chip('Overdue', missed < 0 ? 0 : missed, 'kpi3', 'miss') +
+      '</div></div>';
   }
 
   function renderKpi5() {
     var k = calcKpi5(SELECT_MGR || '');
-    var html = '<div class="fke-panel fke-break" id="fkeKpi5"><h3>Additional KPI — stakeholder overlay</h3>' +
-      '<p class="fke-note">Empty log = no bonus or penalty. Only escalations = −' + KPI5_ADJ_WEIGHT +
-      '. Otherwise score 0–100 adds up to +' + KPI5_ADJ_WEIGHT + ' on the overall number. Log new rows on the <strong>Log activity</strong> tab.</p>' +
-      '<div class="fke-score">' + (k.adjustment > 0 ? '+' : '') + k.adjustment +
-      ' <span style="font-size:.9rem;font-weight:600">pts · ' + h(k.note) + '</span></div>';
-    html += '<div class="scroll"><table class="fke"><thead><tr><th>Date</th><th>Manager</th><th>Type</th><th>Points</th><th>Customer / FES</th><th>Notes</th></tr></thead><tbody>';
-    var show = k.rows;
-    if (!show.length) html += '<tr><td colspan="6">No activities in this filter. Use Log activity to add meetings, training, reviews, or escalations.</td></tr>';
-    show.forEach(function (r) {
-      html += '<tr><td>' + fmt(r.opened) + '</td><td>' + h(r.mgr) + '</td><td>' + h(r.type) + '</td><td>' + r.points +
-        '</td><td>' + h(r.customer || r.fes) + '</td><td>' + h(r.notes) + '</td></tr>';
+    return '<div class="fke-panel fke-break" id="fkeKpi5"><h3>Additional KPI — stakeholder overlay</h3>' +
+      '<p class="fke-note">' + h(k.note) + '</p>' +
+      '<div class="fke-score">' + (k.skipped ? '—' : ((k.adjustment > 0 ? '+' : '') + k.adjustment)) + '</div>' +
+      (k.skipped ? '' : '<div class="fke-chips">' + chip('Logged rows', k.rows.length, 'kpi5', 'all') + '</div>') +
+      '</div>';
+  }
+
+  function drillRows() {
+    if (!DRILL) return [];
+    var out = [];
+    if (DRILL.kpi === 'kpi1') {
+      calcKpi1().rows.forEach(function (x) {
+        if (DRILL.key === 'inKpi' && !x.inKpi) return;
+        if (DRILL.key !== 'inKpi' && x.r.bucket !== DRILL.key) return;
+        var p = x.item;
+        out.push({
+          id: p.id,
+          fneManager: p.fneManager || '—',
+          customerName: p.customerName || '—',
+          requestStatus: p.requestStatus || '—',
+          bucket: x.r.bucket,
+          inKpi: x.inKpi ? 'Yes' : 'No',
+          expectedRFS: day(p.expectedRFS) || '',
+          rfsBaseline: day(p.rfsBaseline) || '',
+          criticalProjects: p.criticalProjects || '—',
+          startDate: day(p.startDate) || '',
+          kpi: 'kpi1'
+        });
+      });
+    } else if (DRILL.kpi === 'kpi2') {
+      calcKpi2().rows.forEach(function (x) {
+        if (x.pending) return;
+        if (DRILL.key === 'met' && !x.row.met) return;
+        if (DRILL.key === 'miss' && x.row.met) return;
+        var p = x.item;
+        out.push({
+          id: p.id,
+          fneManager: p.fneManager || '—',
+          customerName: p.customerName || '—',
+          requestStatus: p.requestStatus || '—',
+          startDate: day(p.startDate) || '',
+          due: x.row.due || '',
+          response: x.row.response || '',
+          met: x.row.met ? 'Yes' : 'No',
+          inKpi: 'Yes',
+          kpi: 'kpi2'
+        });
+      });
+    } else if (DRILL.kpi === 'kpi3') {
+      calcKpi3().rows.forEach(function (x) {
+        if (x.pending) return;
+        if (DRILL.key === 'met' && !x.row.met) return;
+        if (DRILL.key === 'miss' && x.row.met) return;
+        var p = x.item;
+        out.push({
+          id: p.id,
+          fneManager: p.fneManager || '—',
+          customerName: p.customerName || '—',
+          requestStatus: p.requestStatus || '—',
+          lastComment: x.row.lastComment || '',
+          due: x.row.due || '',
+          met: x.row.met ? 'Yes' : 'No',
+          inKpi: 'Yes',
+          kpi: 'kpi3'
+        });
+      });
+    } else if (DRILL.kpi === 'kpi5') {
+      calcKpi5(SELECT_MGR || '').rows.forEach(function (r) {
+        out.push({
+          id: r.projectId || r.id,
+          projectId: r.projectId || 0,
+          opened: day(r.opened) || '',
+          fneManager: r.mgr || '—',
+          type: r.type || '—',
+          points: r.points,
+          customerName: r.customer || r.fes || '—',
+          notes: r.notes || '',
+          kpi: 'kpi5'
+        });
+      });
+    }
+    return out;
+  }
+
+  function kpiActionRenderer(params) {
+    var row = params.data || {};
+    var wrap = document.createElement('div');
+    if (row.kpi === 'kpi5') {
+      if (row.projectId) wrap.innerHTML = '<button type="button" class="ibtn" onclick="fkeOpenItem(' + row.projectId + ')">(i)</button>';
+      return wrap;
+    }
+    wrap.innerHTML = rowActions(row.kpi, row.id, row.inKpi === 'Yes');
+    return wrap;
+  }
+
+  function kpiSetFilter() {
+    return window.FneSetColumnFilter || null;
+  }
+
+  function kpiCols() {
+    var setF = kpiSetFilter();
+    function ms(col) {
+      if (setF) col.filter = setF;
+      else col.filter = true;
+      return col;
+    }
+    function dt(col) {
+      col.filter = 'agDateColumnFilter';
+      col.valueFormatter = function (p) { return p.value ? fmt(p.value) : '—'; };
+      col.filterParams = {
+        comparator: function (filterDate, cellValue) {
+          var d = day(cellValue);
+          if (!d) return -1;
+          var cell = parseD(d);
+          if (!cell) return -1;
+          if (cell < filterDate) return -1;
+          if (cell > filterDate) return 1;
+          return 0;
+        },
+        browserDatePicker: true
+      };
+      return col;
+    }
+    var action = {
+      headerName: '',
+      colId: 'fke_actions',
+      width: 150,
+      pinned: 'left',
+      sortable: false,
+      filter: false,
+      cellRenderer: kpiActionRenderer
+    };
+    if (DRILL.kpi === 'kpi5') {
+      return [
+        action,
+        dt({ field: 'opened', headerName: 'Date', width: 120 }),
+        ms({ field: 'fneManager', headerName: 'FNE Manager', width: 160 }),
+        ms({ field: 'type', headerName: 'Type', width: 180 }),
+        { field: 'points', headerName: 'Points', width: 100, filter: 'agNumberColumnFilter' },
+        ms({ field: 'customerName', headerName: 'Customer / FES', width: 200 }),
+        { field: 'notes', headerName: 'Notes', width: 260, filter: true }
+      ];
+    }
+    var cols = [
+      action,
+      { field: 'id', headerName: 'ID', width: 80, pinned: 'left', filter: 'agNumberColumnFilter' },
+      ms({ field: 'fneManager', headerName: 'FNE Manager', width: 160 }),
+      ms({ field: 'customerName', headerName: 'Customer Name', width: 220 }),
+      ms({ field: 'requestStatus', headerName: 'Request Status', width: 140 })
+    ];
+    if (DRILL.kpi === 'kpi1') {
+      cols.push(
+        ms({ field: 'bucket', headerName: 'KPI bucket', width: 150 }),
+        ms({ field: 'inKpi', headerName: 'In KPI %', width: 110 }),
+        dt({ field: 'expectedRFS', headerName: 'Expected RFS Date', width: 160 }),
+        dt({ field: 'rfsBaseline', headerName: 'Actual RFS Date', width: 150 }),
+        ms({ field: 'criticalProjects', headerName: 'Critical', width: 110 }),
+        dt({ field: 'startDate', headerName: 'Received Date', width: 140 })
+      );
+    } else if (DRILL.kpi === 'kpi2') {
+      cols.push(
+        dt({ field: 'startDate', headerName: 'Received Date', width: 140 }),
+        dt({ field: 'due', headerName: 'Due', width: 120 }),
+        dt({ field: 'response', headerName: 'First response', width: 140 }),
+        ms({ field: 'met', headerName: 'Met', width: 90 })
+      );
+    } else {
+      cols.push(
+        dt({ field: 'lastComment', headerName: 'Last comment', width: 140 }),
+        dt({ field: 'due', headerName: 'Due by', width: 120 }),
+        ms({ field: 'met', headerName: 'OK today', width: 110 })
+      );
+    }
+    return cols;
+  }
+
+  function mountKpiGrid() {
+    var el = document.getElementById('fkeKpiGrid');
+    if (!el) return;
+    if (typeof agGrid === 'undefined') {
+      el.innerHTML = '<p class="fke-note">AG Grid is not loaded on this page.</p>';
+      return;
+    }
+    if (KPI_GRID_API) {
+      try { KPI_GRID_API.destroy(); } catch (e) {}
+      KPI_GRID_API = null;
+    }
+    el.innerHTML = '';
+    KPI_GRID_API = agGrid.createGrid(el, {
+      columnDefs: kpiCols(),
+      rowData: drillRows(),
+      defaultColDef: {
+        sortable: true,
+        filter: true,
+        resizable: true,
+        cellStyle: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+      },
+      pagination: true,
+      paginationPageSize: 50,
+      paginationPageSizeSelector: [25, 50, 100, 250],
+      rowHeight: 42,
+      headerHeight: 46,
+      animateRows: true,
+      enableCellTextSelection: true,
+      onRowDoubleClicked: function (ev) {
+        if (!ev.data) return;
+        var id = ev.data.projectId || ev.data.id;
+        if (id) window.fkeOpenItem(id);
+      }
     });
-    return html + '</tbody></table></div></div>';
+  }
+
+  function renderDrill() {
+    if (!DRILL) return '';
+    var n = drillRows().length;
+    return '<div class="fke-panel" id="fkeDrill"><h3>Filtered list · ' + h(DRILL.kpi.toUpperCase() + ' · ' + DRILL.key) + '</h3>' +
+      '<p class="fke-note">' + n + ' rows. Use the column filter menu to multi-select values, same as Tracker List. (i) or double-click opens the tracker item.</p>' +
+      '<button type="button" class="export-btn" onclick="fkeClearDrill()">Back to scorecard</button>' +
+      '<div id="fkeKpiGrid" class="ag-theme-alpine"></div></div>';
   }
 
   function renderScoreboard() {
@@ -734,7 +979,7 @@
       '<div class="fke-tile hero" onclick="fkeJump(\'fkeKpi1\')"><div class="lbl">Overall</div><div class="val">' +
       (o.overall == null ? '—' : o.overall) + '</div><div class="sub">' + h(who) + ' · core ' + (o.core == null ? '—' : o.core) + '</div></div>' +
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi1\')"><div class="lbl">KPI 1 Delivery · 70%</div><div class="val">' + pctStr(o.p1) +
-      '</div><div class="sub">' + frac(o.k1.num, o.k1.den) + ' on time</div></div>' +
+      '</div><div class="sub">' + frac(o.k1.num, o.k1.den) + ' · click a count below</div></div>' +
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi2\')"><div class="lbl">KPI 2 Feasibility · 15%</div><div class="val">' + pctStr(o.k2.pct) +
       '</div><div class="sub">' + frac(o.k2.met, o.k2.total) + ' in 1 working day</div></div>' +
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi3\')"><div class="lbl">KPI 3 Comments · 15%</div><div class="val">' + pctStr(o.k3.pct) +
@@ -747,6 +992,7 @@
 
   function renderScorecard() {
     var o = calcOverall();
+    if (DRILL) return renderDrill();
     var html = renderTiles(o);
     if (!SELECT_MGR) html += renderScoreboard();
     html += renderKpi1() + renderKpi2() + renderKpi3() + renderKpi5();
@@ -807,7 +1053,7 @@
     } else if (scoped === 0 && PERIOD_MODE !== 'all') {
       warn = '<p class="fke-note" style="color:#d97706">No projects in this period filter. Try All time or widen the range.</p>';
     }
-    return '<div class="fke-head"><h2>FNE KPI scorecard</h2><p>One page for the calculation. Overall tiles first, then each KPI breakdown. Log activity is a separate tab.</p>' +
+    return '<div class="fke-head"><h2>FNE KPI scorecard</h2><p>Scores first. Click a count to open only those projects. (i) opens the tracker item.</p>' +
       '<p class="fke-note">' + h(u.name || '') + (u.role ? ' · ' + h(u.role) : '') +
       ' · <strong>' + scoped + '</strong> projects in view (' + n + ' loaded)</p>' + warn + '</div>';
   }
@@ -828,6 +1074,7 @@
       if (TAB === 'log') html += renderAdd();
       else html += renderScorecard();
       root.innerHTML = html;
+      if (DRILL && TAB !== 'log') mountKpiGrid();
     } catch (err) {
       var rootE = $('fkeRoot');
       if (rootE) rootE.innerHTML = '<div class="fke-panel"><h3>KPI render error</h3><pre>' + h(err.message || err) + '</pre></div>';
@@ -944,6 +1191,8 @@
 
   function refreshVersionsForTab() {
     if (TAB === 'log') return;
+    if (!versionScopeReady()) return;
+    if (KPI2_STATE.loading) return;
     var k2 = calcKpi2();
     var k3 = calcKpi3();
     var ids = k2.pending.concat(k3.pending);
@@ -952,7 +1201,6 @@
     ids.forEach(function (id) { if (!s[id]) { s[id] = 1; uniq.push(id); } });
     if (!uniq.length) { KPI2_STATE.loading = false; KPI2_STATE.ready = true; return; }
     KPI2_STATE.loading = true;
-    render();
     preloadVersions(uniq, function () {
       KPI2_STATE.loading = false;
       KPI2_STATE.ready = true;
@@ -970,8 +1218,40 @@
   }
 
   window.fkeSetTab = function (t) { TAB = t; render(); refreshVersionsForTab(); };
-  window.fkeSetMgr = function (m) { SELECT_MGR = m; render(); refreshVersionsForTab(); };
+  window.fkeSetMgr = function (m) { SELECT_MGR = m; DRILL = null; VERSIONS_ARMED = false; render(); refreshVersionsForTab(); };
+  window.fkeArmVersions = function () { VERSIONS_ARMED = true; render(); refreshVersionsForTab(); };
   window.fkeJump = function (id) { jumpTo(id); };
+  window.fkeDrill = function (kpi, key) {
+    DRILL = { kpi: kpi, key: key };
+    render();
+    var el = document.getElementById('fkeDrill');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  window.fkeClearDrill = function () {
+    if (KPI_GRID_API) { try { KPI_GRID_API.destroy(); } catch (e) {} KPI_GRID_API = null; }
+    DRILL = null;
+    render();
+  };
+  window.fkeOpenItem = function (id) {
+    id = parseInt(id, 10);
+    if (!id) return;
+    var kpiView = $('viewKpiEscalation');
+    if (kpiView) kpiView.style.display = 'none';
+    if (typeof window.fneEnsureList === 'function') window.fneEnsureList();
+    var tries = 0;
+    function openNow() {
+      tries++;
+      if (typeof window.fneOpenForm !== 'function') {
+        if (tries < 16) setTimeout(openNow, 250);
+        return;
+      }
+      window.fneOpenForm(id, true);
+      if (typeof window.showFneView === 'function') {
+        window.showFneView('form', document.getElementById('navFneForm'));
+      }
+    }
+    setTimeout(openNow, 400);
+  };
   window.fkeSetPeriodMode = function (m) { PERIOD_MODE = m; render(); };
   window.fkeSetPeriodYear = function (y) { PERIOD_YEAR = y; render(); };
   window.fkeSetPeriodQuarter = function (q) { PERIOD_QUARTER = q; render(); };
@@ -988,23 +1268,7 @@
     });
   };
   window.fkeOv = function (kpi, id, act) { setOverride(kpi, id, act); };
-  window.fkeInfo = function (id, kpi) {
-    var p = projects().filter(function (x) { return x.id === id; })[0];
-    if (!p) return;
-    var msg = 'Project ' + id + ' · ' + p.customerName + '\nManager: ' + p.fneManager + '\n';
-    if (kpi === 'kpi1') {
-      var r = kpi1Row(p);
-      msg += 'Bucket: ' + r.bucket + '\nExpected RFS: ' + fmt(p.expectedRFS) + '\nActual RFS: ' + fmt(p.rfsBaseline) +
-        '\nCritical: ' + p.criticalProjects + '\nIn KPI %: ' + ovAction('kpi1', id, r.inKpi);
-    } else if (kpi === 'kpi2') {
-      var row = calcKpi2Row(p, VERSION_CACHE[id]);
-      msg += row.detail || row.reason || '';
-    } else if (kpi === 'kpi3') {
-      var row3 = calcKpi3Row(p, VERSION_CACHE[id]);
-      msg += row3.detail || row3.reason || '';
-    }
-    alert(msg);
-  };
+  window.fkeInfo = function (id) { window.fkeOpenItem(id); };
   window.fkePickProj = function (sel) {
     var id = parseInt(sel.value, 10);
     var p = projects().filter(function (x) { return x.id === id; })[0];
@@ -1064,4 +1328,4 @@
     if (typeof applyKpiNavVisibility === 'function') applyKpiNavVisibility();
   };
 })();
-// END fne-kpi-escalation.js v20261228e
+// END fne-kpi-escalation.js v20261228h
