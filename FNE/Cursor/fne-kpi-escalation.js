@@ -228,11 +228,11 @@
 
   function injectCss() {
     var old = $('fkeCss');
-    if (old && old.getAttribute('data-v') === '20261228k') return;
+    if (old && old.getAttribute('data-v') === '20261228l') return;
     if (old) old.parentNode.removeChild(old);
     var st = document.createElement('style');
     st.id = 'fkeCss';
-    st.setAttribute('data-v', '20261228k');
+    st.setAttribute('data-v', '20261228l');
     st.textContent =
       '#fkeRoot{color:var(--t1);padding:.25rem 0 1.5rem}' +
       '#fkeRoot .fke-head h2{margin:0 0 .25rem;font-size:1.2rem;font-weight:800;color:var(--acc)}' +
@@ -1016,7 +1016,7 @@
     if (!DRILL) return '';
     var n = drillRows().length;
     return '<div class="fke-panel" id="fkeDrill"><h3>Filtered list · ' + h(DRILL.kpi.toUpperCase() + ' · ' + DRILL.key) + '</h3>' +
-      '<p class="fke-note">' + n + ' rows. Use the column filter menu to multi-select values, same as Tracker List. (i) or double-click opens the tracker item.</p>' +
+      '<p class="fke-note">' + n + ' rows. Use the column filter menu to multi-select values, same as Tracker List. (i) or double-click opens the tracker item in a separate window.</p>' +
       '<button type="button" class="export-btn" onclick="fkeClearDrill()">Back to scorecard</button>' +
       '<div id="fkeKpiGrid" class="ag-theme-alpine"></div></div>';
   }
@@ -1329,16 +1329,15 @@
     };
   }
 
-  window.fkeOpenItem = function (id) {
-    id = parseInt(id, 10);
-    if (!id) return;
+  function hashItemId() {
+    var m = String(location.hash || '').match(/fneItem=(\d+)/i);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+  function itemWindowUrl(id) {
+    return String(location.href || '').replace(/#.*$/, '') + '#fneItem=' + id;
+  }
+  function openTrackerItemHere(id) {
     hookCancelBackToKpi();
-    ITEM_FROM_KPI = true;
-    KPI_VISIBLE = false;
-    ['viewKpiEscalation', 'viewDashboard', 'viewAnalytics', 'viewFneList', 'viewFneBulkUpload'].forEach(function (vid) {
-      var el = $(vid);
-      if (el) el.style.display = 'none';
-    });
     function showForm() {
       if (typeof window.fneOpenForm === 'function') window.fneOpenForm(id, true);
       if (typeof window.showFneView === 'function') {
@@ -1346,8 +1345,10 @@
       }
       var form = $('viewFneForm');
       if (form) form.style.display = 'block';
-      var kpi = $('viewKpiEscalation');
-      if (kpi) kpi.style.display = 'none';
+      ['viewDashboard', 'viewAnalytics', 'viewFneList', 'viewFneBulkUpload', 'viewKpiEscalation'].forEach(function (vid) {
+        var el = $(vid);
+        if (el) el.style.display = 'none';
+      });
     }
     if (typeof window.fneLoadList === 'function') {
       var tries = 0;
@@ -1362,6 +1363,31 @@
     } else {
       showForm();
     }
+  }
+  function openHashItemWhenReady() {
+    var id = hashItemId();
+    if (!id) return;
+    var tries = 0;
+    function tick() {
+      tries++;
+      if (typeof window.fneOpenForm === 'function' && $('viewFneForm')) {
+        openTrackerItemHere(id);
+        return;
+      }
+      if (tries < 50) setTimeout(tick, 200);
+    }
+    tick();
+  }
+  window.fkeOpenItem = function (id) {
+    id = parseInt(id, 10);
+    if (!id) return;
+    var url = itemWindowUrl(id);
+    var w = window.open(url, 'fneTrackerItem');
+    if (!w) {
+      alert('Allow pop-ups for this site to open the tracker item in a separate window.');
+      return;
+    }
+    try { w.focus(); } catch (e) {}
   };
   window.fkeSetPeriodMode = function (m) { PERIOD_MODE = m; render(); };
   window.fkeSetPeriodYear = function (y) {
@@ -1443,6 +1469,9 @@
   window.fkeOnDashboardLaunch = function () {
     injectCss();
     if (typeof applyKpiNavVisibility === 'function') applyKpiNavVisibility();
+    openHashItemWhenReady();
   };
+  window.addEventListener('hashchange', openHashItemWhenReady);
+  openHashItemWhenReady();
 })();
-// END fne-kpi-escalation.js v20261228k
+// END fne-kpi-escalation.js v20261228l
