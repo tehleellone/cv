@@ -1,4 +1,5 @@
 // fne-kpi-escalation.js — FNE KPI module (KPI 1–3 + Additional KPI 5)
+// Version: v20261228n
 // Upload: /sites/FGKA/SiteAssets/fne-kpi-escalation.js (binary overwrite)
 // Load AFTER fnetracker.js
 
@@ -228,11 +229,11 @@
 
   function injectCss() {
     var old = $('fkeCss');
-    if (old && old.getAttribute('data-v') === '20261228l') return;
+    if (old && old.getAttribute('data-v') === '20261228n') return;
     if (old) old.parentNode.removeChild(old);
     var st = document.createElement('style');
     st.id = 'fkeCss';
-    st.setAttribute('data-v', '20261228l');
+    st.setAttribute('data-v', '20261228n');
     st.textContent =
       '#fkeRoot{color:var(--t1);padding:.25rem 0 1.5rem}' +
       '#fkeRoot .fke-head h2{margin:0 0 .25rem;font-size:1.2rem;font-weight:800;color:var(--acc)}' +
@@ -493,39 +494,72 @@
     };
   }
 
-  function calcKpi3Row(item, versions) {
-    if (!isInProgress(item.requestStatus)) return { inScope: false, reason: 'Not In Progress.' };
-    if (!item.fneManager || item.fneManager === '—') return { inScope: false, reason: 'No FNE Manager.' };
-    var anchor = null;
-    var commentHist = findFirstComment(versions, '1970-01-01');
-    var allComments = versions && versions.length ? versions : null;
-    var lastComment = null;
-    if (allComments && allComments.length >= 2) {
-      var sorted = allComments.slice().sort(function (a, b) { return new Date(a.Created) - new Date(b.Created); });
-      for (var i = sorted.length - 1; i >= 1; i--) {
-        if (versionFieldChanged(sorted[i - 1], sorted[i], [TF.COMMENTS])) {
-          lastComment = parseVersionDate(sorted[i].Created);
-          break;
-        }
+  function commentChangeDays(versions) {
+    var days = [];
+    var seen = {};
+    if (!versions || !versions.length) return days;
+    var sorted = versions.slice().sort(function (a, b) { return new Date(a.Created) - new Date(b.Created); });
+    var firstComment = fieldVal(sorted[0][TF.COMMENTS]);
+    if (firstComment) {
+      var firstDay = parseVersionDate(sorted[0].Created);
+      if (firstDay) { days.push(firstDay); seen[firstDay] = 1; }
+    }
+    for (var i = 1; i < sorted.length; i++) {
+      if (!versionFieldChanged(sorted[i - 1], sorted[i], [TF.COMMENTS])) continue;
+      var d = parseVersionDate(sorted[i].Created);
+      if (d && !seen[d]) { days.push(d); seen[d] = 1; }
+    }
+    return days;
+  }
+  function kpi3EndDay(item, versions) {
+    if (isCompleted(item.requestStatus)) {
+      var act = day(item.rfsBaseline);
+      if (act) return act;
+      var mod = day(meta(item.id).modified);
+      if (mod) return mod;
+      if (versions && versions.length) {
+        var last = versions.slice().sort(function (a, b) { return new Date(a.Created) - new Date(b.Created); });
+        var vd = parseVersionDate(last[last.length - 1].Created);
+        if (vd) return vd;
       }
     }
-    if (!lastComment) {
-      anchor = day(item.startDate) || day(meta(item.id).created);
-      lastComment = null;
-    } else anchor = lastComment;
-    var fromDay = lastComment || anchor;
-    var due = addWorkingDays(fromDay, 3);
-    var t = today();
-    var met = t <= due;
-    if (!lastComment && t > due) met = false;
+    return today();
+  }
+  function calcKpi3Row(item, versions) {
+    if (isExcludedStatus(item.requestStatus)) return { inScope: false, reason: 'Cancelled / On Hold.' };
+    if (!item.fneManager || item.fneManager === '—') return { inScope: false, reason: 'No FNE Manager.' };
+    var start = day(item.startDate) || day(meta(item.id).created);
+    if (!start) return { inScope: false, reason: 'Missing Received date.' };
+    var end = kpi3EndDay(item, versions);
+    if (end < start) end = start;
+    var comments = commentChangeDays(versions).filter(function (d) { return d >= start && d <= end; });
+    var lastComment = comments.length ? comments[comments.length - 1] : null;
+    var points = [start].concat(comments);
+    if (points[points.length - 1] !== end) points.push(end);
+    var met = true;
+    var missFrom = start;
+    var due = addWorkingDays(start, 3);
+    for (var i = 1; i < points.length; i++) {
+      var fromDay = points[i - 1];
+      var nextDue = addWorkingDays(fromDay, 3);
+      if (points[i] > nextDue) {
+        met = false;
+        missFrom = fromDay;
+        due = nextDue;
+        break;
+      }
+      missFrom = fromDay;
+      due = nextDue;
+    }
     return {
       inScope: true,
       lastComment: lastComment,
-      anchor: fromDay,
+      anchor: missFrom,
       due: due,
+      end: end,
       met: met,
-      detail: (lastComment ? ('Last comment ' + lastComment + '. ') : ('No comment yet (from ' + fromDay + '). ')) +
-        'Update due by ' + due + ' (3 working days). Today: ' + t + '.'
+      detail: (lastComment ? ('Last comment ' + lastComment + '. ') : 'No comment in version history. ') +
+        'Checked ' + start + ' to ' + end + '. Next comment due by ' + due + ' (3 working days).'
     };
   }
 
@@ -598,7 +632,7 @@
     var met = 0, total = 0, rows = [];
     var ids = [];
     scopedProjects().forEach(function (item) {
-      var def = isInProgress(item.requestStatus) && item.fneManager && item.fneManager !== '—';
+      var def = !isExcludedStatus(item.requestStatus) && item.fneManager && item.fneManager !== '—' && (item.startDate || meta(item.id).created);
       if (!ovAction('kpi3', item.id, def)) return;
       var v = VERSION_CACHE[item.id];
       var row = calcKpi3Row(item, v);
@@ -752,12 +786,12 @@
     }
     var missed = k.total - k.met;
     return '<div class="fke-panel fke-break" id="fkeKpi3"><h3>KPI 3 — Comment cadence · 15%</h3>' +
-      '<p class="fke-note">In Progress comments every 3 UAE working days. Click a count to open only those projects.</p>' +
+      '<p class="fke-note">Every in-scope project, including completed, needs a comment at least every 3 UAE working days. Click a count to open only those projects.</p>' +
       '<div class="fke-score">' + (k.pending.length && !k.total ? '…' : pctStr(k.pct)) +
       ' <span style="font-size:.9rem;font-weight:600">(' + frac(k.met, k.total) + ')</span></div>' +
       '<div class="fke-chips">' +
-      chip('Current', k.met, 'kpi3', 'met') +
-      chip('Overdue', missed < 0 ? 0 : missed, 'kpi3', 'miss') +
+      chip('On cadence', k.met, 'kpi3', 'met') +
+      chip('Missed cadence', missed < 0 ? 0 : missed, 'kpi3', 'miss') +
       '</div></div>';
   }
 
@@ -970,7 +1004,7 @@
         dt({ field: 'expectedRFS', headerName: 'Expected RFS Date', width: 160 }),
         dt({ field: 'rfsBaseline', headerName: 'Actual RFS Date', width: 150 }),
         dt({ field: 'due', headerName: 'Due by', width: 120 }),
-        ms({ field: 'met', headerName: 'OK today', width: 110 })
+        ms({ field: 'met', headerName: 'Met', width: 90 })
       );
     }
     return cols;
@@ -1053,7 +1087,7 @@
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi2\')"><div class="lbl">KPI 2 Feasibility · 15%</div><div class="val">' + pctStr(o.k2.pct) +
       '</div><div class="sub">' + frac(o.k2.met, o.k2.total) + ' in 1 working day</div></div>' +
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi3\')"><div class="lbl">KPI 3 Comments · 15%</div><div class="val">' + pctStr(o.k3.pct) +
-      '</div><div class="sub">' + frac(o.k3.met, o.k3.total) + ' current</div></div>' +
+      '</div><div class="sub">' + frac(o.k3.met, o.k3.total) + ' on cadence</div></div>' +
       '<div class="fke-tile" onclick="fkeJump(\'fkeKpi5\')"><div class="lbl">Additional KPI</div><div class="val">' +
       (o.k5.skipped ? '—' : ((o.k5.adjustment > 0 ? '+' : '') + o.k5.adjustment)) +
       '</div><div class="sub">' + (o.k5.skipped ? 'list not created — not counted' : 'overlay on overall') + '</div></div>' +
@@ -1123,7 +1157,7 @@
     } else if (scoped === 0 && PERIOD_MODE !== 'all') {
       warn = '<p class="fke-note" style="color:#d97706">No projects in this period filter. Try All time or widen the range.</p>';
     }
-    return '<div class="fke-head"><h2>FNE KPI scorecard</h2><p>Scores first. Click a count to open only those projects. (i) opens the tracker item.</p>' +
+    return '<div class="fke-head"><h2>FNE KPI scorecard</h2><p>Scores first. Click a count to open only those projects. (i) opens the tracker item in a separate window.</p>' +
       '<p class="fke-note">' + h(u.name || '') + (u.role ? ' · ' + h(u.role) : '') +
       ' · <strong>' + scoped + '</strong> projects in view (' + n + ' loaded)</p>' + warn + '</div>';
   }
@@ -1474,4 +1508,4 @@
   window.addEventListener('hashchange', openHashItemWhenReady);
   openHashItemWhenReady();
 })();
-// END fne-kpi-escalation.js v20261228l
+// END fne-kpi-escalation.js v20261228n
