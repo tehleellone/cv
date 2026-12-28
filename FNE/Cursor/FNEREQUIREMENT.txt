@@ -1,0 +1,123 @@
+
+List Information
+Name:	FNE Tracker GKLA 23-24
+Web Address:	http://sharedspaces:8081/sites/FGKA/Lists/FNE Tracker GKLA 2023/AllItems.aspx
+Description:	FNE Tracker GKLA 23-24
+
+Columns
+A column stores information about each item in the list. The following columns are currently available in this list:
+Column (click to edit)	Type	Required
+FES	Single line of text	
+Request Type	Choice	
+Implementation Type	Choice	
+StartDate	Date and Time	
+SLA	Number	
+ExpectedRFSDate	Date and Time	
+Building Status	Choice	
+Customer Name	Single line of text	
+SOF	Choice	
+MRC	Number	
+Estimated Cost	Number	
+Vertical	Choice	
+Comments	Single line of text	
+Request Status	Choice	
+Modified	Date and Time	
+Created	Date and Time	
+Account Manager	Person or Group	
+Customer Address	Single line of text	
+Account Code	Number	
+Assigned By	Choice	
+Connectivity Type	Choice	
+Unit No	Number	
+OTC	Number	
+TCV	Number	
+OSP and Civil Required	Choice	
+OSP & Civil ET	Number	
+FES / Shortfall Ref	Single line of text	
+Site Survey Reference	Single line of text	
+GAID	Multiple lines of text	
+Bid Ref	Single line of text	
+WO Number	Single line of text	
+Account Director	Choice	
+Contract Duration	Number	
+FNE Manager	Choice	
+Actual RFS Date	Date and Time	
+Project Duration	Calculated (calculation based on other columns)	
+Planned duration	Calculated (calculation based on other columns)	
+SPI	Calculated (calculation based on other columns)	
+Project Health	Calculated (calculation based on other columns)	
+Comments_New	Multiple lines of text	
+Implementation Start Date	Date and Time	
+Current Temporary Connectivity Type	Choice	
+Target Migration Date	Date and Time	
+Current Blocker	Choice	
+Critical Projects	Choice	
+Actual_RFS_Date	Date and Time	
+Created By	Person or Group	
+Modified By	Person or Group
+
+
+
+KPI 1: Overall FNE On-Time Project Delivery	 	coulmns 	weight based on workload	 	 
+weight based on workload	Yearly Goal: Achieve at least 92% on-time project delivery across the FNE portfolio through effective planning, governance, and proactive intervention.	actual RFS and expected RFS	100	 	 
+Key Deliverables:	 	completed 	70	 	 
+Monitor overall project delivery performance.	 	completed breached 	10	 	 
+Review critical ECD and RFS commitments.	 	in progress brached 	 	 	 
+Prioritize delayed and high-value projects.	 	in progress ontime	count	weight 0	 
+Implement recovery plans for projects at risk.	 	critical	10	 	 
+Ensure effective allocation of team and contractor resources.	 	 	 	 	 
+ 	 	 	 	 	 
+KPI 2: Team Productivity & Feasibility SLA Compliance	 	Request Type/Request Status/Expected RFS Date/Implementation Start Date	 	 	 
+Weight: 15%	Yearly Goal: Ensure at least 95% compliance with feasibility and survey SLAs across the team.	must attend the request within 24 hours from assiging 	 	 	 
+Key Deliverables:	 	 	 	 	 
+Monitor feasibility request turnaround.	 	 	 	 	 
+Prioritize urgent Sales requirements.	 	 	 	 	 
+Improve GIS assessment and survey workflows.	 	 	 	 	 
+Identify operational bottlenecks.	 	 	 	 	 
+ 	 	 	 	 	 
+ 	 	 	 	 	 
+KPI 4: Project Governance & Reporting Compliance	 	 	 	 	 
+Weight: 10%	Yearly Goal: Maintain at least 98% compliance with project governance, reporting accuracy, and portal update requirements.	timely update the tracker every 3 days atlest	 	 	 
+Key Deliverables:	 	 	 	 	 
+Ensure accurate FES, ECD, and RFS reporting.	 	 	 	 	 
+Conduct regular project progress reviews.	 	 	 	 	 
+Maintain consolidated delivery dashboards.	 	 	 	 	 
+Ensure timely executive reporting.	 	 	 	 	 
+Monitor project risks, delays, and recovery actions.	 	 	 	 	 
+ 	 	 	 	 	 
+KPI 5: Stakeholder Satisfaction & Escalation Management	 	extra effort (customer appr,sales app,cours and training )	 	 	 
+Weight: 10%	Yearly Goal: Achieve at least 90% stakeholder satisfaction and ensure timely management of critical escalations.	 	 	 	 
+Key Deliverables:	 	 	 	 	 
+Maintain strong relationships with Sales, Solution teams, and senior stakeholders.	 	 	 	 	 
+Manage critical delivery escalations.	 	 	 	 	 
+Communicate risks and recovery plans.	 	 	 	 	 
+Ensure timely resolution of cross-functional dependencies.	 	 	 	 	 
+Improve transparency and stakeholder confidence.	 	 	 	 	 
+ 	 	 	 	 	 
+KPI 6: CAPEX/OPEX Budget Management	 	BC coulmn (yes,No) for approval 	 	 	 
+Weight: 10%	Yearly Goal: Maintain project expenditure within approved budgets while improving cost efficiency.	 	 	 	 
+Key Deliverables:	 	 	 	 	 
+Review and validate project business cases.	 	 	 	 	 
+Monitor monthly CAPEX/OPEX spending.	 	 	 	 	 
+Identify cost optimization opportunities.	 	 	 	 	 
+Ensure financial justification for network extensions.	 	 	 	 	 
+Review contractor quotations and milestone payments.	 	 	 	 	 
+ 	 	 	 	 	 
+KPI 7: Risk Management	 	 	 	 	 
+Weight: 10%	Yearly Goal: Achieve at least 95% contractor SLA compliance while proactively managing major delivery risks.	update the risk (create new risk coulmn)	 	 	 
+Key Deliverables:	 	 	 	 	 
+Monitor contractor performance.	 	 	 	 	 
+Address repeated delivery delays.	 	 	 	 	 
+Resolve major permit and access issues.	 	 	 	 	 
+Coordinate with relevant authorities and utility entities.	 	 	 	 	 
+Implement corrective actions for vendor non-compliance.	 	 	 	 	 
+ 	 	 	 	 	 
+KPI 8: Team Development & Operational Improvement	 	 	 	 	 
+Weight: 5%	Yearly Goal: Complete 100% of agreed team development and operational improvement plans.	update if any course or training attended after line manger alignment	 	 	 
+Key Deliverables:	 	 	 	 	 
+Conduct regular operational reviews.	 	 	 	 	 
+Improve task allocation and workload balancing.	 	 	 	 	 
+Identify training requirements.	 	 	 	 	 
+Standardize reporting and project tracking processes.	 	 	 	 	 
+Implement measurable workflow improvements.	 	 	 	 	 
+
