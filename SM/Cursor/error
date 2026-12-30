@@ -854,13 +854,24 @@
         }
 
         #editRequestView .sm-rate-plan-table input[type="number"],
-        #editRequestView .sm-rate-plan-qty input[type="number"] {
+        #editRequestView .sm-rate-plan-qty input[type="number"],
+        #editRequestView .sm-rate-plan-table select {
             width: 110px;
             padding: 6px 8px;
             border: 1px solid var(--border-s);
             border-radius: 8px;
             background: var(--bg-input);
             color: var(--t1);
+        }
+
+        #editRequestView .sm-rate-plan-table select {
+            width: 150px;
+        }
+
+        #editRequestView .sm-edit-eta-grid-wrap {
+            width: 100%;
+            height: 420px;
+            margin-top: .35rem;
         }
 
         #editRequestView .sm-rate-plan-qty {
@@ -3642,6 +3653,12 @@
                             <i data-lucide="edit-3" style="width:22px;height:22px;"></i> Edit Account Details
                         </h2>
                         <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                            <button type="button" class="export-btn" id="editExtractPdfBtn" onclick="smExtractMsrPdf()">
+                                <i data-lucide="file-text" style="width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>Extract to PDF
+                            </button>
+                            <button type="button" class="export-btn" id="editExtractPptBtn" onclick="smExtractMsrPpt()">
+                                <i data-lucide="file-type" style="width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>Extract to PPT
+                            </button>
                             <button type="button" class="export-btn" id="editViewHistoryBtn" onclick="smShowItemHistory()" style="display:none;">
                                 <i data-lucide="history" style="width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:6px;"></i>View History
                             </button>
@@ -13669,6 +13686,7 @@ else if (sectionId === 'portalAnalyticsView') {
             const lobField = smRatePlanFindField(fields, ['LOB']);
             const planField = smRatePlanFindField(fields, ['Rate_Plan', 'Rate Plan', 'Rate_x0020_Plan']);
             const qtyField = smRatePlanFindField(fields, ['Quantity']);
+            const changeField = smRatePlanFindField(fields, ['Change_Type', 'Change Type', 'Change_x0020_Type', 'Service_Change']);
             if (!dateField || !planField) {
                 throw new Error('SM_Rate_Plan is missing Rate_Plan_Date or Rate_Plan.');
             }
@@ -13679,6 +13697,10 @@ else if (sectionId === 'portalAnalyticsView') {
                 lobField: lobField ? lobField.InternalName : '',
                 planField: planField.InternalName,
                 qtyField: qtyField ? qtyField.InternalName : '',
+                changeField: changeField ? changeField.InternalName : '',
+                changeChoices: changeField && changeField.Choices && changeField.Choices.results
+                    ? changeField.Choices.results.map(function (v) { return String(v); })
+                    : ['New service', 'Reducing'],
                 choices: ((planField.Choices && planField.Choices.results) || []).map(function (v) { return String(v); }),
                 multi: !!planField.AllowMultipleValues || String(planField.TypeAsString || '') === 'MultiChoice'
             };
@@ -13692,6 +13714,7 @@ else if (sectionId === 'portalAnalyticsView') {
             const select = ['ID', 'Title', meta.accountField, meta.dateField, meta.planField];
             if (meta.lobField) select.push(meta.lobField);
             if (meta.qtyField) select.push(meta.qtyField);
+            if (meta.changeField) select.push(meta.changeField);
             let url = SP_URL + "/_api/web/lists/getbytitle('" + listEsc + "')/items?$select=" + select.join(',') +
                 "&$filter=(" + meta.accountField + " eq '" + code + "' or Title eq '" + code + "')&$top=5000";
             const rows = [];
@@ -13708,7 +13731,9 @@ else if (sectionId === 'portalAnalyticsView') {
                     monthKey: smRatePlanMonthKey(dateVal),
                     lob: meta.lobField ? (parseChoiceField(item[meta.lobField]) || 'Mobile') : 'Mobile',
                     plans: smRatePlanChoiceValues(item[meta.planField]),
-                    quantity: meta.qtyField ? (Number(item[meta.qtyField]) || 0) : 0
+                    plan: smRatePlanChoiceValues(item[meta.planField])[0] || '',
+                    quantity: meta.qtyField ? (Number(item[meta.qtyField]) || 0) : 0,
+                    changeType: meta.changeField ? (parseChoiceField(item[meta.changeField]) || '') : ''
                 };
             }).filter(function (row) { return row.monthKey; });
         }
@@ -13722,27 +13747,47 @@ else if (sectionId === 'portalAnalyticsView') {
         }
 
         function smRatePlanEmptyWorking() {
-            return [
-                { lob: 'Mobile', plans: [], quantity: 0 },
-                { lob: 'Fixed', plans: [], quantity: 0 }
-            ];
+            return [];
         }
 
         function smRatePlanWorkingFromRows(rows) {
-            const working = smRatePlanEmptyWorking();
+            const working = [];
             (rows || []).forEach(function (row) {
                 const lob = row.lob === 'Fixed' ? 'Fixed' : 'Mobile';
-                const slot = working.filter(function (item) { return item.lob === lob; })[0];
-                (row.plans || []).forEach(function (plan) {
-                    if (plan && slot.plans.indexOf(plan) < 0) slot.plans.push(plan);
+                const plans = (row.plans && row.plans.length) ? row.plans : (row.plan ? [row.plan] : []);
+                plans.forEach(function (plan) {
+                    if (!plan) return;
+                    const exists = working.some(function (item) { return item.lob === lob && item.plan === plan; });
+                    if (exists) return;
+                    working.push({
+                        lob: lob,
+                        plan: plan,
+                        quantity: Number(row.quantity) || 0,
+                        changeType: row.changeType || ''
+                    });
                 });
-                if (!slot.quantity && row.quantity) slot.quantity = row.quantity;
             });
             return working;
         }
 
-        function smRatePlanSlot(state, lob) {
-            return (state.working || []).filter(function (item) { return item.lob === lob; })[0] || null;
+        function smRatePlanFindWorking(state, lob, plan) {
+            return (state.working || []).filter(function (item) { return item.lob === lob && item.plan === plan; })[0] || null;
+        }
+
+        function smRatePlanPrevMonthKey(dateVal) {
+            const d = smRatePlanParseDate(dateVal);
+            if (!d) return '';
+            const prev = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+            return prev.getFullYear() + '-' + String(prev.getMonth() + 1).padStart(2, '0');
+        }
+
+        function smRatePlanSuggestChange(state, item) {
+            if (!state || !item) return '';
+            const prevRows = smRatePlanWorkingFromRows(smRatePlanRowsForMonth(state.rows, smRatePlanPrevMonthKey(state.date)));
+            const prev = prevRows.filter(function (row) { return row.lob === item.lob && row.plan === item.plan; })[0];
+            if (!prev) return 'New service';
+            if (Number(item.quantity) < Number(prev.quantity)) return 'Reducing';
+            return '';
         }
 
         function smRatePlanRender() {
@@ -13770,40 +13815,43 @@ else if (sectionId === 'portalAnalyticsView') {
             if (!state.choices.length) {
                 html += '<div style="color:var(--t3);font-size:.82rem;margin-bottom:.75rem;">No Rate_Plan choices are configured on SM_Rate_Plan yet.</div>';
             }
-            if (state.multi === false) {
-                html += '<div style="color:var(--danger);font-size:.82rem;margin-bottom:.75rem;">Rate_Plan must allow multiple selections. Open SM_Rate_Plan settings, edit Rate_Plan, and turn on Allow multiple selections.</div>';
+            if (!state.changeField) {
+                html += '<div style="color:var(--t3);font-size:.82rem;margin-bottom:.75rem;">Add optional choice column Change_Type on SM_Rate_Plan with New service and Reducing.</div>';
             }
 
             html += '<div class="sm-rate-plan-grid">';
             ['Mobile', 'Fixed'].forEach(function (lob) {
-                const slot = smRatePlanSlot(state, lob) || { plans: [], quantity: 0 };
                 html += '<div><div class="edit-field-label" style="margin-bottom:.45rem;">' + lob + ' Rate Plans</div>';
                 html += '<div class="sm-rate-plan-choices">';
                 if (!state.choices.length) {
                     html += '<div style="color:var(--t3);font-size:.78rem;">Add choices on the list first.</div>';
                 }
                 state.choices.forEach(function (choice) {
-                    const checked = slot.plans.indexOf(choice) >= 0;
+                    const checked = !!smRatePlanFindWorking(state, lob, choice);
                     html += '<label><input type="checkbox" ' + (checked ? 'checked ' : '') + (canEdit ? '' : 'disabled ') +
                         'onchange="smRatePlanToggle(\'' + lob + '\', this.value, this.checked)" value="' + smEscapeHtml(choice) + '"> ' +
                         smEscapeHtml(choice) + '</label>';
                 });
-                html += '</div>';
-                html += '<div class="sm-rate-plan-qty"><span>Quantity</span>' +
-                    '<input type="number" min="0" step="1" value="' + smEscapeHtml(slot.quantity) + '" ' +
-                    (canEdit ? 'onchange="smRatePlanQtyChanged(\'' + lob + '\', this.value)"' : 'disabled') + '></div>';
-                html += '</div>';
+                html += '</div></div>';
             });
             html += '</div>';
 
-            html += '<table class="sm-rate-plan-table"><thead><tr><th>LOB</th><th>Rate Plans</th><th>Quantity</th></tr></thead><tbody>';
-            const selected = (state.working || []).filter(function (row) { return row.plans && row.plans.length; });
+            html += '<table class="sm-rate-plan-table"><thead><tr><th>LOB</th><th>Rate Plan</th><th>Quantity</th><th>Change</th></tr></thead><tbody>';
+            const selected = (state.working || []).filter(function (row) { return row.plan; });
             if (!selected.length) {
-                html += '<tr><td colspan="3" style="color:var(--t3);">No rate plans selected for this month.</td></tr>';
+                html += '<tr><td colspan="4" style="color:var(--t3);">No rate plans selected for this month.</td></tr>';
             }
             selected.forEach(function (row) {
-                html += '<tr><td>' + smEscapeHtml(row.lob) + '</td><td>' + smEscapeHtml(row.plans.join(', ')) + '</td><td>' +
-                    smEscapeHtml(row.quantity) + '</td></tr>';
+                const changeVal = row.changeType || '';
+                html += '<tr><td>' + smEscapeHtml(row.lob) + '</td><td>' + smEscapeHtml(row.plan) + '</td><td>' +
+                    '<input type="number" min="0" step="1" value="' + smEscapeHtml(row.quantity) + '" ' +
+                    (canEdit ? 'onchange="smRatePlanQtyChanged(\'' + row.lob + '\', \'' + String(row.plan).replace(/'/g, '\\\'') + '\', this.value)"' : 'disabled') + '></td><td>' +
+                    '<select ' + (canEdit ? 'onchange="smRatePlanChangeChanged(\'' + row.lob + '\', \'' + String(row.plan).replace(/'/g, '\\\'') + '\', this.value)"' : 'disabled') + '>' +
+                    '<option value="">—</option>' +
+                    (state.changeChoices || ['New service', 'Reducing']).map(function (opt) {
+                        return '<option value="' + smEscapeHtml(opt) + '"' + (changeVal === opt ? ' selected' : '') + '>' + smEscapeHtml(opt) + '</option>';
+                    }).join('') +
+                    '</select></td></tr>';
             });
             html += '</tbody></table>';
 
@@ -13837,6 +13885,8 @@ else if (sectionId === 'portalAnalyticsView') {
             state.historyCompareMonth = compareKey;
             const current = smRatePlanWorkingFromRows(smRatePlanRowsForMonth(state.rows, currentKey));
             const previous = smRatePlanWorkingFromRows(smRatePlanRowsForMonth(state.rows, compareKey));
+            state._historyCurrent = current;
+            state._historyPrevious = previous;
             let html = '<div class="sm-rate-history">';
             html += '<div class="sm-rate-history-toolbar">';
             html += '<div class="filter-group"><label class="filter-label">Compare with</label><select class="filter-select" onchange="smRatePlanHistoryMonthChanged(this.value)">';
@@ -13857,10 +13907,14 @@ else if (sectionId === 'portalAnalyticsView') {
 
         function smRatePlanCompareCard(label, working) {
             let html = '<div class="sm-rate-compare-card"><h4>' + smEscapeHtml(label) + '</h4>';
+            if (!(working || []).length) {
+                html += '<div style="font-size:.78rem;color:var(--t3);">No plans</div></div>';
+                return html;
+            }
             (working || []).forEach(function (slot) {
                 html += '<div style="font-size:.78rem;color:var(--t2);margin-bottom:.4rem;"><strong>' + smEscapeHtml(slot.lob) +
-                    '</strong> · Qty ' + smEscapeHtml(slot.quantity) + '<br>' +
-                    smEscapeHtml(slot.plans.length ? slot.plans.join(', ') : 'No plans') + '</div>';
+                    '</strong> · ' + smEscapeHtml(slot.plan) + ' · Qty ' + smEscapeHtml(slot.quantity) +
+                    (slot.changeType ? ' · ' + smEscapeHtml(slot.changeType) : '') + '</div>';
             });
             html += '</div>';
             return html;
@@ -13868,18 +13922,16 @@ else if (sectionId === 'portalAnalyticsView') {
 
         function smRatePlanDeltaHtml(previous, current) {
             const rows = [];
-            ['Mobile', 'Fixed'].forEach(function (lob) {
-                const prev = (previous || []).filter(function (s) { return s.lob === lob; })[0] || { plans: [], quantity: 0 };
-                const curr = (current || []).filter(function (s) { return s.lob === lob; })[0] || { plans: [], quantity: 0 };
-                curr.plans.forEach(function (plan) {
-                    if (prev.plans.indexOf(plan) < 0) rows.push(lob + ': added ' + plan);
-                });
-                prev.plans.forEach(function (plan) {
-                    if (curr.plans.indexOf(plan) < 0) rows.push(lob + ': removed ' + plan);
-                });
-                if (Number(prev.quantity) !== Number(curr.quantity)) {
-                    rows.push(lob + ': quantity ' + prev.quantity + ' → ' + curr.quantity);
+            (current || []).forEach(function (curr) {
+                const prev = (previous || []).filter(function (s) { return s.lob === curr.lob && s.plan === curr.plan; })[0];
+                if (!prev) rows.push(curr.lob + ': added ' + curr.plan + ' · Qty ' + curr.quantity);
+                else if (Number(prev.quantity) !== Number(curr.quantity)) {
+                    rows.push(curr.lob + ': ' + curr.plan + ' quantity ' + prev.quantity + ' → ' + curr.quantity);
                 }
+            });
+            (previous || []).forEach(function (prev) {
+                const curr = (current || []).filter(function (s) { return s.lob === prev.lob && s.plan === prev.plan; })[0];
+                if (!curr) rows.push(prev.lob + ': removed ' + prev.plan);
             });
             if (!rows.length) return '<div class="sm-rate-delta-row"><span>No change between these months.</span></div>';
             return rows.map(function (text) {
@@ -13924,19 +13976,33 @@ else if (sectionId === 'portalAnalyticsView') {
 
         window.smRatePlanToggle = function (lob, plan, checked) {
             const state = window._smRatePlanState;
-            const slot = state ? smRatePlanSlot(state, lob) : null;
-            if (!slot) return;
-            const idx = slot.plans.indexOf(plan);
-            if (checked && idx < 0) slot.plans.push(plan);
-            if (!checked && idx >= 0) slot.plans.splice(idx, 1);
+            if (!state) return;
+            const idx = (state.working || []).findIndex(function (item) { return item.lob === lob && item.plan === plan; });
+            if (checked && idx < 0) {
+                const prev = smRatePlanWorkingFromRows(smRatePlanRowsForMonth(state.rows, smRatePlanPrevMonthKey(state.date)))
+                    .filter(function (row) { return row.lob === lob && row.plan === plan; })[0];
+                const item = { lob: lob, plan: plan, quantity: prev ? prev.quantity : 0, changeType: '' };
+                item.changeType = smRatePlanSuggestChange(state, item);
+                state.working.push(item);
+            }
+            if (!checked && idx >= 0) state.working.splice(idx, 1);
             smRatePlanRender();
         };
 
-        window.smRatePlanQtyChanged = function (lob, value) {
+        window.smRatePlanQtyChanged = function (lob, plan, value) {
             const state = window._smRatePlanState;
-            const slot = state ? smRatePlanSlot(state, lob) : null;
-            if (!slot) return;
-            slot.quantity = Math.max(0, parseInt(value, 10) || 0);
+            const item = state ? smRatePlanFindWorking(state, lob, plan) : null;
+            if (!item) return;
+            item.quantity = Math.max(0, parseInt(value, 10) || 0);
+            if (!item.changeType) item.changeType = smRatePlanSuggestChange(state, item);
+            smRatePlanRender();
+        };
+
+        window.smRatePlanChangeChanged = function (lob, plan, value) {
+            const state = window._smRatePlanState;
+            const item = state ? smRatePlanFindWorking(state, lob, plan) : null;
+            if (!item) return;
+            item.changeType = value || '';
         };
 
         async function smInitEditRatePlans(account) {
@@ -13955,6 +14021,8 @@ else if (sectionId === 'portalAnalyticsView') {
                     customer: account.customer || '',
                     rows: rows,
                     choices: meta.choices || [],
+                    changeChoices: meta.changeChoices || ['New service', 'Reducing'],
+                    changeField: meta.changeField || '',
                     multi: !!meta.multi,
                     latestMonth: latestMonth,
                     sourceMonth: latestMonth,
@@ -13989,18 +14057,17 @@ else if (sectionId === 'portalAnalyticsView') {
             payload[meta.accountField] = state.accountCode;
             payload[meta.dateField] = state.date + 'T00:00:00Z';
             if (meta.lobField) payload[meta.lobField] = row.lob;
-            const plans = row.plans || [];
+            const planName = row.plan || ((row.plans || [])[0] || '');
             if (meta.multi) {
                 payload[meta.planField] = {
                     __metadata: { type: 'Collection(Edm.String)' },
-                    results: plans
+                    results: planName ? [planName] : []
                 };
-            } else if (plans.length > 1) {
-                throw new Error('Rate_Plan must allow multiple selections before more than one plan can be saved on the same LOB.');
             } else {
-                payload[meta.planField] = plans[0] || '';
+                payload[meta.planField] = planName;
             }
             if (meta.qtyField) payload[meta.qtyField] = Number(row.quantity) || 0;
+            if (meta.changeField) payload[meta.changeField] = row.changeType || '';
             return payload;
         }
 
@@ -14062,25 +14129,25 @@ else if (sectionId === 'portalAnalyticsView') {
                 const monthKey = smRatePlanMonthKey(state.date);
                 const existing = smRatePlanRowsForMonth(state.rows, monthKey);
                 const listEsc = SM_RATE_PLAN_LIST.replace(/'/g, "''");
-                const lobs = ['Mobile', 'Fixed'];
-                for (let i = 0; i < lobs.length; i++) {
-                    const lob = lobs[i];
-                    const slot = smRatePlanSlot(state, lob) || { lob: lob, plans: [], quantity: 0 };
-                    const lobRows = existing.filter(function (row) { return (row.lob === 'Fixed' ? 'Fixed' : 'Mobile') === lob; });
-                    if (!slot.plans.length) {
-                        for (let d = 0; d < lobRows.length; d++) {
-                            await smRatePlanDeleteItem(listEsc, lobRows[d].id, digest);
-                        }
-                        continue;
-                    }
-                    if (lobRows.length) {
-                        await smRatePlanWriteItem(meta, state, slot, digest, lobRows[0].id);
-                        for (let extra = 1; extra < lobRows.length; extra++) {
-                            await smRatePlanDeleteItem(listEsc, lobRows[extra].id, digest);
-                        }
+                const working = (state.working || []).filter(function (row) { return row.plan; });
+                const usedIds = {};
+                for (let i = 0; i < working.length; i++) {
+                    const slot = working[i];
+                    const match = existing.filter(function (row) {
+                        const plans = row.plans || [];
+                        return (row.lob === 'Fixed' ? 'Fixed' : 'Mobile') === slot.lob &&
+                            (plans.length === 1 ? plans[0] === slot.plan : plans.indexOf(slot.plan) >= 0) &&
+                            !usedIds[row.id];
+                    })[0];
+                    if (match) {
+                        usedIds[match.id] = true;
+                        await smRatePlanWriteItem(meta, state, slot, digest, match.id);
                     } else {
                         await smRatePlanWriteItem(meta, state, slot, digest, 0);
                     }
+                }
+                for (let d = 0; d < existing.length; d++) {
+                    if (!usedIds[existing[d].id]) await smRatePlanDeleteItem(listEsc, existing[d].id, digest);
                 }
                 const rows = await smRatePlanLoadItems(state.accountCode);
                 state.rows = rows;
@@ -14330,7 +14397,7 @@ else if (sectionId === 'portalAnalyticsView') {
             const openFn = smEditEtaTTOpenClosed;
             const open = rows.filter(function (r) { return openFn(r) === 'open'; }).length;
             const closed = rows.filter(function (r) { return openFn(r) === 'closed'; }).length;
-            const slaOk = rows.filter(function (r) { return String(r.SLA || '').toLowerCase().indexOf('breach') < 0; }).length;
+            const slaOk = rows.filter(function (r) { return String(r.SLA || '').toLowerCase() !== 'breached'; }).length;
             const slaPct = rows.length ? Math.round((slaOk / rows.length) * 100) : 0;
             return {
                 s1l: 'Open', s1v: open, s2l: 'Closed', s2v: closed,
@@ -14346,7 +14413,9 @@ else if (sectionId === 'portalAnalyticsView') {
         }
 
         function smEditEtaEventStats(rows) {
-            const complaints = rows.filter(function (r) { return String(r.TYPE || '').toLowerCase().indexOf('complaint') >= 0; });
+            const complaints = rows.filter(function (r) {
+                return [r.TYPE, r.AREA, r.SUB_AREA].join(' ').toLowerCase().indexOf('complaint') >= 0;
+            });
             const requests = rows.filter(function (r) { return String(r.TYPE || '').toLowerCase().indexOf('service') >= 0; });
             const done = rows.filter(function (r) { return /done|closed|complete/i.test(r.STATUS || ''); }).length;
             return {
@@ -14384,6 +14453,7 @@ else if (sectionId === 'portalAnalyticsView') {
             const body = document.getElementById('editEtaBody');
             const state = window._smEditEtaState;
             if (!body || !state) return;
+            smEditEtaDestroyGrid();
             let html = '<div class="sm-edit-eta-toolbar">';
             html += '<button type="button" class="export-btn" onclick="smLoadEditEtaData()"' + (state.loading ? ' disabled' : '') + '>Load Data</button>';
             html += '<div style="font-size:.8rem;color:var(--t2);">Loads TT, Events, and Activities for this account and its child accounts. Click a tile to see which account each record belongs to.</div></div>';
@@ -14428,46 +14498,92 @@ else if (sectionId === 'portalAnalyticsView') {
                 if (state.drill) html += smEditEtaDrillHtml(state);
             }
             body.innerHTML = html;
+            smMountEditEtaGrid(state);
+        }
+
+        function smEditEtaDestroyGrid() {
+            if (window._smEditEtaGridApi) {
+                try { window._smEditEtaGridApi.destroy(); } catch (e) {}
+                window._smEditEtaGridApi = null;
+            }
         }
 
         function smEditEtaDrillHtml(state) {
             const kind = state.drill;
-            let title = 'Details';
-            let headers = [];
-            let rows = [];
-            if (kind === 'tt') {
-                title = 'Trouble Ticket drill-down';
-                headers = ['Account', 'Account Name', 'Relation', 'Ticket', 'Type', 'Status', 'SLA', 'Opened', 'Closed', 'Description'];
-                rows = smEditEtaFilteredRows(state, 'tt').map(function (r) {
-                    return [r._etaAccount, r._etaAccountName, r._etaRelation, r.TICKET_NUMBER, r.TYPE, r.TT_STATUS, r.SLA, r.OPEN_TIME, r.CLOSE_DATE, r.DESCRIPTION];
-                });
-            } else if (kind === 'events') {
-                title = 'Events and complaints monitoring';
-                headers = ['Account', 'Account Name', 'Relation', 'Request Type', 'Request number', 'Description', 'Status', 'Comments'];
-                rows = smEditEtaFilteredRows(state, 'events').map(function (r) {
-                    return [r._etaAccount, r._etaAccountName, r._etaRelation, r.TYPE || 'NA', r.SERVICE_NUMBER || r.ACCOUNT_NUMBER || 'NA', r.DESCRIPTION || r.SUB_AREA || 'NA', r.STATUS || 'NA', r.AREA || 'NA'];
-                });
-            } else {
-                title = 'Service Request Monitoring – Mobile & Fixed';
-                headers = ['Account', 'Account Name', 'Relation', 'Request Type', 'Description', 'Status', 'Due date', 'Comments'];
-                rows = smEditEtaFilteredRows(state, 'activities').map(function (r) {
-                    return [r._etaAccount, r._etaAccountName, r._etaRelation, r.ACTIVITY_TYPE || r.OPTY_AREA || 'Activity', (r.DESCRIPTION || '') + (r.ACTIVITY_ID ? ' · Activity # ' + r.ACTIVITY_ID : ''), r.ACTIVITY_STATUS, r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION, r.COMMENTS];
-                });
-            }
-            let html = '<div class="sm-edit-eta-drill"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:.65rem;">' +
+            const title = kind === 'tt' ? 'Trouble tickets' : kind === 'events' ? 'Events and complaints' : 'Activities · service requests';
+            return '<div class="sm-edit-eta-drill"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:.65rem;">' +
                 '<h4 style="margin:0;font-size:.88rem;color:var(--t1);">' + smEscapeHtml(title) + '</h4>' +
-                '<button type="button" class="reset-btn" onclick="smOpenEditEtaDrill(\'\')">Close</button></div>';
-            html += '<div style="overflow:auto;"><table class="sm-edit-eta-table"><thead><tr>' +
-                headers.map(function (h) { return '<th>' + smEscapeHtml(h) + '</th>'; }).join('') +
-                '</tr></thead><tbody>';
-            if (!rows.length) {
-                html += '<tr><td colspan="' + headers.length + '" style="color:var(--t3);">No records for this account in the selected month or year.</td></tr>';
+                '<button type="button" class="reset-btn" onclick="smOpenEditEtaDrill(\'\')">Close</button></div>' +
+                '<div id="editEtaGrid" class="ag-theme-alpine sm-edit-eta-grid-wrap"></div></div>';
+        }
+
+        function smEditEtaGridColumns(kind) {
+            const setFilter = typeof SmSetColumnFilter === 'function' ? SmSetColumnFilter : true;
+            const col = function (field, header, width) {
+                return { field: field, headerName: header, filter: setFilter, sortable: true, resizable: true, minWidth: width || 120 };
+            };
+            if (kind === 'tt') {
+                return [
+                    col('_etaAccount', 'Account', 110),
+                    col('_etaAccountName', 'Account Name', 160),
+                    col('_etaRelation', 'Relation', 100),
+                    col('TICKET_NUMBER', 'Ticket', 140),
+                    col('TYPE', 'Type', 180),
+                    col('AREA', 'Area', 140),
+                    col('TICKET_TYPE', 'Ticket Type', 130),
+                    col('TT_STATUS', 'Status', 120),
+                    col('SLA', 'SLA', 110),
+                    col('OPEN_TIME', 'Opened', 120),
+                    col('CLOSE_DATE', 'Closed', 120),
+                    col('DESCRIPTION', 'Description', 220)
+                ];
             }
-            rows.forEach(function (row) {
-                html += '<tr>' + row.map(function (cell) { return '<td>' + smEscapeHtml(cell || '—') + '</td>'; }).join('') + '</tr>';
+            if (kind === 'events') {
+                return [
+                    col('_etaAccount', 'Account', 110),
+                    col('_etaAccountName', 'Account Name', 160),
+                    col('_etaRelation', 'Relation', 100),
+                    col('TYPE', 'Type', 180),
+                    col('AREA', 'Area', 140),
+                    col('SUB_AREA', 'Sub Area', 140),
+                    col('SERVICE_NUMBER', 'Service Number', 140),
+                    col('STATUS', 'Status', 140),
+                    col('CREATED', 'Created', 120),
+                    col('DESCRIPTION', 'Description', 220)
+                ];
+            }
+            return [
+                col('_etaAccount', 'Account', 110),
+                col('_etaAccountName', 'Account Name', 160),
+                col('_etaRelation', 'Relation', 100),
+                col('OPTY_AREA', 'Request Type', 140),
+                col('OPTY_CD', 'LOB', 140),
+                col('ACTIVITY_TYPE', 'Activity Type', 130),
+                col('ACTIVITY_ID', 'Activity #', 130),
+                col('DESCRIPTION', 'Description', 220),
+                col('ACTIVITY_STATUS', 'Status', 120),
+                col('ACTIVITY_CREATION', 'Created', 120),
+                col('ACTIVITY_CLOSE_DT', 'Due date', 120),
+                col('COMMENTS', 'Comments', 200)
+            ];
+        }
+
+        function smMountEditEtaGrid(state) {
+            smEditEtaDestroyGrid();
+            if (!state || !state.drill || typeof agGrid === 'undefined') return;
+            const gridDiv = document.getElementById('editEtaGrid');
+            if (!gridDiv) return;
+            const kind = state.drill;
+            const rowData = smEditEtaFilteredRows(state, kind);
+            const api = agGrid.createGrid(gridDiv, {
+                columnDefs: smEditEtaGridColumns(kind),
+                rowData: rowData,
+                defaultColDef: { sortable: true, resizable: true, filter: typeof SmSetColumnFilter === 'function' ? SmSetColumnFilter : true },
+                animateRows: false,
+                suppressCellFocus: true,
+                overlayNoRowsTemplate: '<span style="color:var(--t3);">No records for this account in the selected month or year.</span>'
             });
-            html += '</tbody></table></div></div>';
-            return html;
+            window._smEditEtaGridApi = api;
         }
 
         window.smOpenEditEtaDrill = function (kind) {
@@ -14541,6 +14657,9 @@ else if (sectionId === 'portalAnalyticsView') {
                     return {
                         TICKET_NUMBER: String(r.TICKET_NUMBER || '').trim(),
                         TYPE: String(r.TYPE1 || r.TYPE || '').trim(),
+                        TICKET_TYPE: String(r.TICKET_TYPE || '').trim(),
+                        AREA: String(r.AREA || '').trim(),
+                        SUB_AREA: String(r.SUB_AREA || '').trim(),
                         TT_STATUS: String(r.TT_STATUS || '').trim(),
                         SLA: String(r.SLA || '').trim(),
                         OPEN_TIME: smEditEtaDate(r.OPEN_TIME),
@@ -14584,6 +14703,8 @@ else if (sectionId === 'portalAnalyticsView') {
                         COMMENTS: String(r.COMMENTS || '').trim(),
                         ACCOUNT_CODE: smEditEtaNorm(r.ACCOUNT_CODE),
                         OPTY_AREA: String(r.OPTY_AREA || '').trim(),
+                        OPTY_CD: String(r.OPTY_CD || '').trim(),
+                        AGEING_ACTIVITY: String(r.AGEING_ACTIVITY || '').trim(),
                         Year: smEditEtaPeriodFromDate(smEditEtaDate(r.ACTIVITY_CREATION) || smEditEtaDate(r.ACTIVITY_CLOSE_DT)).year,
                         Month: smEditEtaPeriodFromDate(smEditEtaDate(r.ACTIVITY_CREATION) || smEditEtaDate(r.ACTIVITY_CLOSE_DT)).month,
                         _etaMonthNum: smEditEtaPeriodFromDate(smEditEtaDate(r.ACTIVITY_CREATION) || smEditEtaDate(r.ACTIVITY_CLOSE_DT)).monthNum
@@ -14681,7 +14802,9 @@ else if (sectionId === 'portalAnalyticsView') {
                 }
 
                 EDIT_ACCOUNT_DATA = account;
+                window.EDIT_ACCOUNT_DATA = account;
                 window.EDIT_ACCOUNT_CODE = account.code;
+                window.ALL_DATA = ALL_DATA;
                 initEditPocValues(account);
 
                 if (!SM_MAPPING_DATA.length) {
@@ -16285,7 +16408,8 @@ else if (sectionId === 'portalAnalyticsView') {
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/rnps.js"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/semailbox.js"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse14"></script>
-  <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup10"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup10"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-msr-pdf.js?v=msr2"></script>
     <script>
     </script>
 </body>
