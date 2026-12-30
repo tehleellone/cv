@@ -633,24 +633,63 @@
         return xmlText(doc);
     }
 
+    function zipHasSlide(zip, slideNo) {
+        var want = 'ppt/slides/slide' + slideNo + '.xml';
+        var found = false;
+        zip.forEach(function (rel) {
+            var name = String(rel || '').replace(/\\/g, '/').toLowerCase();
+            if (name === want || name.slice(-want.length) === want) found = true;
+        });
+        return found;
+    }
+
+    function findZipFile(zip, path) {
+        var direct = zip.file(path);
+        if (direct) return direct;
+        var want = String(path || '').replace(/\\/g, '/').toLowerCase();
+        var match = null;
+        zip.forEach(function (rel, file) {
+            var name = String(rel || '').replace(/\\/g, '/').toLowerCase();
+            if (!match && (name === want || name.slice(-want.length) === want)) match = file;
+        });
+        return match;
+    }
+
+    async function templateBufferIsComplete(JSZip, buffer) {
+        try {
+            var zip = await JSZip.loadAsync(buffer);
+            return zipHasSlide(zip, 9) && zipHasSlide(zip, 15);
+        } catch (err) {
+            return false;
+        }
+    }
+
     async function fetchTemplateBuffer() {
+        var JSZip = await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'JSZip');
+        var site = (typeof SP_URL !== 'undefined' && SP_URL) ? SP_URL : 'http://sharedspaces:8086/sites/SM';
         var urls = [
+            site + '/Shared%20Documents/msr-template.pptx',
+            site + '/Shared%20Documents/ServiceManagement/msr-template.pptx',
+            site + '/Shared%20Documents/5.97338.pptx',
             'msr-template.pptx',
-            '/msr-template.pptx',
-            'http://sharedspaces:8086/sites/SM/Shared%20Documents/msr-template.pptx',
-            'http://sharedspaces:8086/sites/SM/Shared%20Documents/ServiceManagement/msr-template.pptx'
+            '/msr-template.pptx'
         ];
         var lastErr = '';
         for (var i = 0; i < urls.length; i++) {
             try {
                 var res = await fetch(urls[i], { credentials: 'include' });
-                if (res.ok) return await res.arrayBuffer();
-                lastErr = urls[i] + ' (' + res.status + ')';
+                if (!res.ok) {
+                    lastErr = urls[i] + ' (' + res.status + ')';
+                    continue;
+                }
+                var buffer = await res.arrayBuffer();
+                if (await templateBufferIsComplete(JSZip, buffer)) return buffer;
+                lastErr = urls[i] + ' is not the original 15-slide Monthly Service Review deck';
             } catch (err) {
                 lastErr = err.message || String(err);
             }
         }
-        throw new Error('Could not load the Monthly Service Review template. Publish msr-template.pptx. ' + lastErr);
+        throw new Error('Publish the original 15-slide deck as msr-template.pptx in Shared Documents. ' + lastErr);
     }
 
     function downloadBlob(blob, fileName) {
@@ -715,8 +754,8 @@
         var zip = await JSZip.loadAsync(await fetchTemplateBuffer());
 
         async function read(path) {
-            var file = zip.file(path);
-            if (!file) throw new Error('Template is missing ' + path);
+            var file = findZipFile(zip, path);
+            if (!file) throw new Error('The published template is missing ' + path + '. Publish the original 15-slide msr-template.pptx.');
             return await file.async('string');
         }
         function write(path, value) {
