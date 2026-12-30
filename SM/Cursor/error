@@ -738,6 +738,37 @@
             font-weight: 600;
         }
 
+        #editRequestView .sm-edit-collapse-toggle {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .75rem;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            cursor: pointer;
+            text-align: left;
+        }
+
+        #editRequestView .sm-edit-collapse-toggle .table-title {
+            margin: 0 !important;
+        }
+
+        #editRequestView .sm-edit-collapse-state {
+            font-size: .75rem;
+            font-weight: 700;
+            color: var(--acc);
+        }
+
+        #editRequestView .sm-edit-collapse.is-closed .sm-edit-collapse-body {
+            display: none;
+        }
+
+        #editRequestView .sm-edit-collapse:not(.is-closed) .sm-edit-collapse-toggle {
+            margin-bottom: 1rem;
+        }
+
         #editRequestView .edit-field-card {
             padding: .85rem 1rem;
             background: var(--bg-secondary);
@@ -846,12 +877,24 @@
             align-items: center;
             justify-content: center;
             width: 100%;
-            min-height: calc(100vh - 160px);
-            padding: 2.5rem 1.5rem;
+            min-height: calc(100vh - 88px);
+            padding: 3rem 2rem;
+            box-sizing: border-box;
         }
 
         .sm-load-stage {
-            width: min(760px, 100%);
+            width: min(920px, 100%);
+        }
+
+        .sm-load-spinner {
+            width: 72px;
+            height: 72px;
+            margin: 0 0 1.35rem;
+            border-radius: 50%;
+            border: 6px solid var(--border);
+            border-top-color: var(--acc);
+            border-right-color: var(--acc);
+            animation: spin .75s linear infinite;
         }
 
         .sm-load-title {
@@ -882,7 +925,14 @@
             width: 0%;
             border-radius: 20px;
             background: var(--grad);
+            background-size: 200% 100%;
             transition: width .35s ease;
+            animation: smLoadShift 1.1s linear infinite;
+        }
+
+        @keyframes smLoadShift {
+            from { background-position: 0 0; }
+            to { background-position: 200% 0; }
         }
 
         .sm-load-meta {
@@ -976,18 +1026,6 @@
 
         #editRequestView .sm-edit-eta-filters .filter-select {
             width: 100%;
-        }
-
-        #editRequestView .sm-edit-eta-scope {
-            margin: 0 0 1rem;
-            font-size: .8rem;
-            color: var(--t2);
-            line-height: 1.45;
-        }
-
-        #editRequestView .sm-edit-eta-scope strong {
-            color: var(--t1);
-            font-weight: 700;
         }
 
         #editRequestView .sm-edit-eta-grid {
@@ -3187,6 +3225,7 @@
                 <div id="dashboard-view" class="dashboard-section">
                     <div id="loading" class="sm-load-panel">
                         <div class="sm-load-stage">
+                            <div class="sm-load-spinner" aria-hidden="true"></div>
                             <h3 class="sm-load-title">Loading dashboard data</h3>
                             <p class="sm-load-message" id="smLoadMessage">Connecting to SharePoint and preparing account records.</p>
                             <div class="sm-load-track" aria-hidden="true">
@@ -14099,10 +14138,50 @@ else if (sectionId === 'portalAnalyticsView') {
             return smEditEtaAccountScope(account).codes;
         }
 
-        function smEditEtaMatches(rowCode, codes) {
+        function smEditEtaCanon(code) {
+            const value = smEditEtaNorm(code);
+            if (!value) return '';
+            const parts = value.split('.');
+            return parts.length > 2 ? (parts[0] + '.' + parts[1]) : value;
+        }
+
+        function smEditEtaResolveScopeAccount(rowCode, scope) {
             const value = smEditEtaNorm(rowCode);
-            if (!value) return false;
-            return (codes || []).indexOf(value) >= 0;
+            if (!value || !scope) return '';
+            if ((scope.codes || []).indexOf(value) >= 0) return value;
+            const canon = smEditEtaCanon(value);
+            return (scope.codes || []).find(function (code) {
+                return smEditEtaCanon(code) === canon;
+            }) || '';
+        }
+
+        function smEditEtaMatches(rowCode, codes) {
+            const scope = { codes: codes || [] };
+            return !!smEditEtaResolveScopeAccount(rowCode, scope);
+        }
+
+        function smEditIsChildAccount(account) {
+            if (!account) return false;
+            if (account.type === 'Child') return true;
+            const code = smEditEtaNorm(account.code);
+            const parent = smEditEtaNorm(account.parent);
+            return !!(code && parent && parent !== code);
+        }
+
+        window.smToggleEditSection = function (sectionId) {
+            const section = document.getElementById(sectionId);
+            if (!section) return;
+            const closed = section.classList.toggle('is-closed');
+            const stateEl = section.querySelector('.sm-edit-collapse-state');
+            if (stateEl) stateEl.textContent = closed ? 'Open' : 'Close';
+        };
+
+        function smSetEditSectionOpen(sectionId, open) {
+            const section = document.getElementById(sectionId);
+            if (!section) return;
+            section.classList.toggle('is-closed', !open);
+            const stateEl = section.querySelector('.sm-edit-collapse-state');
+            if (stateEl) stateEl.textContent = open ? 'Close' : 'Open';
         }
 
         function smEditEtaRowAccount(row, kind) {
@@ -14111,7 +14190,8 @@ else if (sectionId === 'portalAnalyticsView') {
 
         function smEditEtaAnnotateRows(rows, kind, scope) {
             return (rows || []).map(function (row) {
-                const code = smEditEtaRowAccount(row, kind);
+                const rawCode = smEditEtaRowAccount(row, kind);
+                const code = smEditEtaResolveScopeAccount(rawCode, scope) || rawCode;
                 const child = (scope.children || []).find(function (c) { return c.code === code; });
                 return Object.assign({}, row, {
                     _etaAccount: code,
@@ -14306,13 +14386,15 @@ else if (sectionId === 'portalAnalyticsView') {
             if (!body || !state) return;
             let html = '<div class="sm-edit-eta-toolbar">';
             html += '<button type="button" class="export-btn" onclick="smLoadEditEtaData()"' + (state.loading ? ' disabled' : '') + '>Load Data</button>';
-            html += '<div style="font-size:.8rem;color:var(--t2);">Loads TT, Events, and Activities for this account and its child accounts from the SM list.</div></div>';
+            html += '<div style="font-size:.8rem;color:var(--t2);">Loads TT, Events, and Activities for this account and its child accounts. Click a tile to see which account each record belongs to.</div></div>';
             if (state.loading) {
-                html += '<div class="sm-load-stage" style="width:100%;padding:.4rem 0 1rem;">' +
+                html += '<div class="sm-load-panel" style="min-height:280px;padding:1.5rem 0;">' +
+                    '<div class="sm-load-stage" style="width:100%;">' +
+                    '<div class="sm-load-spinner" aria-hidden="true"></div>' +
                     '<h3 class="sm-load-title">Loading account activity</h3>' +
                     '<p class="sm-load-message" id="editEtaLoadMsg">' + smEscapeHtml(state.loadMessage || 'Reading TT, Events, and Activities files.') + '</p>' +
                     '<div class="sm-load-track"><div class="sm-load-fill" id="editEtaLoadFill" style="width:' + (state.loadPct || 8) + '%"></div></div>' +
-                    '<div class="sm-load-meta"><span>' + smEscapeHtml(state.loadStep || 'Starting') + '</span><span class="sm-load-pct">' + (state.loadPct || 8) + '%</span></div></div>';
+                    '<div class="sm-load-meta"><span>' + smEscapeHtml(state.loadStep || 'Starting') + '</span><span class="sm-load-pct">' + (state.loadPct || 8) + '%</span></div></div></div>';
             } else if (state.error) {
                 html += '<div style="color:var(--danger);font-size:.82rem;">' + smEscapeHtml(state.error) + '</div>';
             } else if (!state.loaded) {
@@ -14338,7 +14420,6 @@ else if (sectionId === 'portalAnalyticsView') {
                     }).join('') +
                     '</select></div>';
                 html += '</div>';
-                html += smEditEtaScopeHtml(state, tts, events, activities);
                 html += '<div class="sm-edit-eta-grid">';
                 html += smEditEtaTileHtml('tt', 'Trouble Tickets', tts.length, smEditEtaTTStats(tts));
                 html += smEditEtaTileHtml('events', 'Events', events.length, smEditEtaEventStats(events));
@@ -14349,26 +14430,6 @@ else if (sectionId === 'portalAnalyticsView') {
             body.innerHTML = html;
         }
 
-        function smEditEtaScopeHtml(state, tts, events, activities) {
-            const scope = state.scope || smEditEtaAccountScope(state.account);
-            const allRows = [].concat(tts || [], events || [], activities || []);
-            function countFor(code) {
-                return allRows.filter(function (r) { return r._etaAccount === code; }).length;
-            }
-            let html = '<div class="sm-edit-eta-scope"><strong>Account ' + smEscapeHtml(scope.root) + '</strong>';
-            if (scope.rootName) html += ' · ' + smEscapeHtml(scope.rootName);
-            html += ' · ' + countFor(scope.root) + ' records';
-            if (!scope.children.length) {
-                html += '<div>No child accounts in the SM list.</div>';
-            } else {
-                html += '<div>Children: ' + scope.children.map(function (child) {
-                    return smEscapeHtml(child.code) + (child.name ? ' ' + smEscapeHtml(child.name) : '') + ' (' + countFor(child.code) + ')';
-                }).join(' · ') + '</div>';
-            }
-            html += '</div>';
-            return html;
-        }
-
         function smEditEtaDrillHtml(state) {
             const kind = state.drill;
             let title = 'Details';
@@ -14376,21 +14437,21 @@ else if (sectionId === 'portalAnalyticsView') {
             let rows = [];
             if (kind === 'tt') {
                 title = 'Trouble Ticket drill-down';
-                headers = ['Account', 'Relation', 'Ticket', 'Type', 'Status', 'SLA', 'Opened', 'Closed', 'Description'];
+                headers = ['Account', 'Account Name', 'Relation', 'Ticket', 'Type', 'Status', 'SLA', 'Opened', 'Closed', 'Description'];
                 rows = smEditEtaFilteredRows(state, 'tt').map(function (r) {
-                    return [r._etaAccount, r._etaRelation, r.TICKET_NUMBER, r.TYPE, r.TT_STATUS, r.SLA, r.OPEN_TIME, r.CLOSE_DATE, r.DESCRIPTION];
+                    return [r._etaAccount, r._etaAccountName, r._etaRelation, r.TICKET_NUMBER, r.TYPE, r.TT_STATUS, r.SLA, r.OPEN_TIME, r.CLOSE_DATE, r.DESCRIPTION];
                 });
             } else if (kind === 'events') {
                 title = 'Events and complaints monitoring';
-                headers = ['Account', 'Relation', 'Request Type', 'Request number', 'Description', 'Status', 'Comments'];
+                headers = ['Account', 'Account Name', 'Relation', 'Request Type', 'Request number', 'Description', 'Status', 'Comments'];
                 rows = smEditEtaFilteredRows(state, 'events').map(function (r) {
-                    return [r._etaAccount, r._etaRelation, r.TYPE || 'NA', r.SERVICE_NUMBER || r.ACCOUNT_NUMBER || 'NA', r.DESCRIPTION || r.SUB_AREA || 'NA', r.STATUS || 'NA', r.AREA || 'NA'];
+                    return [r._etaAccount, r._etaAccountName, r._etaRelation, r.TYPE || 'NA', r.SERVICE_NUMBER || r.ACCOUNT_NUMBER || 'NA', r.DESCRIPTION || r.SUB_AREA || 'NA', r.STATUS || 'NA', r.AREA || 'NA'];
                 });
             } else {
                 title = 'Service Request Monitoring – Mobile & Fixed';
-                headers = ['Account', 'Relation', 'Request Type', 'Description', 'Status', 'Due date', 'Comments'];
+                headers = ['Account', 'Account Name', 'Relation', 'Request Type', 'Description', 'Status', 'Due date', 'Comments'];
                 rows = smEditEtaFilteredRows(state, 'activities').map(function (r) {
-                    return [r._etaAccount, r._etaRelation, r.ACTIVITY_TYPE || r.OPTY_AREA || 'Activity', (r.DESCRIPTION || '') + (r.ACTIVITY_ID ? ' · Activity # ' + r.ACTIVITY_ID : ''), r.ACTIVITY_STATUS, r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION, r.COMMENTS];
+                    return [r._etaAccount, r._etaAccountName, r._etaRelation, r.ACTIVITY_TYPE || r.OPTY_AREA || 'Activity', (r.DESCRIPTION || '') + (r.ACTIVITY_ID ? ' · Activity # ' + r.ACTIVITY_ID : ''), r.ACTIVITY_STATUS, r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION, r.COMMENTS];
                 });
             }
             let html = '<div class="sm-edit-eta-drill"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:.65rem;">' +
@@ -14446,11 +14507,17 @@ else if (sectionId === 'portalAnalyticsView') {
         }
 
         async function smEnsureEditEtaCache(state) {
-            if (window.ETA_STATE && ETA_STATE.allData && ETA_STATE.allData.tts) {
+            const etaData = (typeof ETA_STATE !== 'undefined' && ETA_STATE.allData) ? ETA_STATE.allData : null;
+            const etaHasRows = !!(etaData && (
+                (etaData.tts && etaData.tts.length) ||
+                (etaData.events && etaData.events.length) ||
+                (etaData.activities && etaData.activities.length)
+            ));
+            if (etaHasRows) {
                 window._smEditEtaCache = {
-                    tts: ETA_STATE.allData.tts || [],
-                    events: ETA_STATE.allData.events || [],
-                    activities: ETA_STATE.allData.activities || []
+                    tts: etaData.tts || [],
+                    events: etaData.events || [],
+                    activities: etaData.activities || []
                 };
                 return window._smEditEtaCache;
             }
@@ -14539,9 +14606,9 @@ else if (sectionId === 'portalAnalyticsView') {
                 const cache = await smEnsureEditEtaCache(state);
                 const scope = smEditEtaAccountScope(state.account);
                 state.scope = scope;
-                state.tts = smEditEtaAnnotateRows((cache.tts || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_NUMBER || r.ACCOUNT_CODE, scope.codes); }), 'tt', scope);
-                state.events = smEditEtaAnnotateRows((cache.events || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_NUMBER || r.ACCOUNT_CODE, scope.codes); }), 'events', scope);
-                state.activities = smEditEtaAnnotateRows((cache.activities || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_CODE || r.ACCOUNT_NUMBER, scope.codes); }), 'activities', scope);
+                state.tts = smEditEtaAnnotateRows((cache.tts || []).filter(function (r) { return !!smEditEtaResolveScopeAccount(r.ACCOUNT_NUMBER || r.ACCOUNT_CODE, scope); }), 'tt', scope);
+                state.events = smEditEtaAnnotateRows((cache.events || []).filter(function (r) { return !!smEditEtaResolveScopeAccount(r.ACCOUNT_NUMBER || r.ACCOUNT_CODE, scope); }), 'events', scope);
+                state.activities = smEditEtaAnnotateRows((cache.activities || []).filter(function (r) { return !!smEditEtaResolveScopeAccount(r.ACCOUNT_CODE || r.ACCOUNT_NUMBER, scope); }), 'activities', scope);
                 state.loaded = true;
                 state.loading = false;
                 state.drill = '';
@@ -14717,14 +14784,18 @@ else if (sectionId === 'portalAnalyticsView') {
                     '</select></div>' +
                     '<div id="editPocFields"></div></div>';
 
-                html += '<div class="edit-section-block" id="editRatePlansSection">';
+                html += '<div class="edit-section-block sm-edit-collapse" id="editRatePlansSection">';
+                html += '<button type="button" class="sm-edit-collapse-toggle" onclick="smToggleEditSection(\'editRatePlansSection\')">';
                 html += '<h3 class="table-title"><i data-lucide="layers" style="width: 18px; height: 18px; display: inline-block; vertical-align: middle; margin-right: 6px;"></i>Rate Plans</h3>';
-                html += '<div id="editRatePlansBody"><div style="color:var(--t3);font-size:.82rem;">Loading rate plans…</div></div>';
+                html += '<span class="sm-edit-collapse-state">Close</span></button>';
+                html += '<div class="sm-edit-collapse-body" id="editRatePlansBody"><div style="color:var(--t3);font-size:.82rem;">Loading rate plans…</div></div>';
                 html += '</div>';
 
-                html += '<div class="edit-section-block" id="editEtaSection">';
+                html += '<div class="edit-section-block sm-edit-collapse" id="editEtaSection">';
+                html += '<button type="button" class="sm-edit-collapse-toggle" onclick="smToggleEditSection(\'editEtaSection\')">';
                 html += '<h3 class="table-title"><i data-lucide="activity" style="width: 18px; height: 18px; display: inline-block; vertical-align: middle; margin-right: 6px;"></i>TT Events Activities</h3>';
-                html += '<div id="editEtaBody"></div>';
+                html += '<span class="sm-edit-collapse-state">Close</span></button>';
+                html += '<div class="sm-edit-collapse-body" id="editEtaBody"></div>';
                 html += '</div>';
 
                 document.getElementById('editCurrentInfo').innerHTML = html;
@@ -14770,6 +14841,9 @@ else if (sectionId === 'portalAnalyticsView') {
                 smPopulateEditSegmentDropdown(account.segment || '');
                 smInitEditRatePlans(account);
                 smResetEditEtaSection(account);
+                const childEdit = smEditIsChildAccount(account);
+                smSetEditSectionOpen('editRatePlansSection', !childEdit);
+                smSetEditSectionOpen('editEtaSection', !childEdit);
 
                 // Initialize Lucide icons
                 if (typeof lucide !== 'undefined') {
