@@ -29,8 +29,9 @@ const ETA_STATE = {
     selectedLM: null,
     selectedSM: null,
     accountLoadMode: 'most',
-   filters: {
+    filters: {
         account: '',
+        accountName: '',
         team: '',
         years: [],
         months: [],
@@ -1276,16 +1277,16 @@ window.etaSwitchTab = function(tab) {
     ETA_STATE.activeTab = tab;
     ETA_STATE.selectedLM = null;
     ETA_STATE.selectedSM = null;
-    ETA_STATE.filters.account = '';
     ETA_STATE.filters.status = '';
-    var inp = document.getElementById('etaAccSearch');
-    if (inp) inp.value = '';
     ['events', 'tt', 'activities'].forEach(t => {
         var b = document.getElementById('etaTab_' + t);
         if (b) b.classList.toggle('eta-tab-active', t === tab);
     });
     etaPopulateStatus();
     etaRender();
+    etaRestoreAccountSearch();
+    var gridSearch = document.getElementById('etaGridSearch');
+    if (gridSearch) gridSearch.value = ETA_STATE.gridSearch || '';
 };
 // ── LM / SM SELECTION ─────────────────────────────────────────
 window.etaSelectLM = function(name) {
@@ -1352,6 +1353,7 @@ window.etaStatusMultiChange = function(cb) {
 window.etaResetAll = function() {
   ETA_STATE.filters = {
         account: '',
+        accountName: '',
         team: '',
         years: [],
         months: [],
@@ -1365,6 +1367,9 @@ window.etaResetAll = function() {
     ETA_STATE.selectedSM = null;
     var inp = document.getElementById('etaAccSearch');
     if (inp) inp.value = '';
+    var gridSearch = document.getElementById('etaGridSearch');
+    if (gridSearch) gridSearch.value = '';
+    ETA_STATE.gridSearch = '';
     var tm = document.getElementById('etaTeamFilter');
     if (tm) tm.value = '';
     var pf = document.getElementById('etaProductFamilyFilter');
@@ -1519,6 +1524,7 @@ function etaAccDDHtml(list) {
 }
 window.etaSelectAcc = function(code, name) {
     ETA_STATE.filters.account = code;
+    ETA_STATE.filters.accountName = name || '';
     var inp = document.getElementById('etaAccSearch');
     if (inp) inp.value = code ? (code + ' — ' + name) : '';
     var d = document.getElementById('etaAccDDBox');
@@ -1527,6 +1533,18 @@ window.etaSelectAcc = function(code, name) {
     ETA_STATE.selectedSM = null;
     etaRender();
 };
+
+function etaRestoreAccountSearch() {
+    var inp = document.getElementById('etaAccSearch');
+    if (!inp) return;
+    if (!ETA_STATE.filters.account) {
+        inp.value = '';
+        return;
+    }
+    inp.value = ETA_STATE.filters.accountName
+        ? (ETA_STATE.filters.account + ' — ' + ETA_STATE.filters.accountName)
+        : ETA_STATE.filters.account;
+}
 
 // ── MAIN RENDER ───────────────────────────────────────────────
 function etaRender() {
@@ -3394,6 +3412,84 @@ function etaBuildAccLoad(data, cid) {
 }
 
 // ── AG GRID ───────────────────────────────────────────────────
+function EtaSetColumnFilter() {}
+EtaSetColumnFilter.prototype.init = function (params) {
+    this.params = params;
+    this.selected = new Set();
+    this.gui = document.createElement('div');
+    this.gui.className = 'sm-ag-set-filter';
+    this._buildGui();
+};
+EtaSetColumnFilter.prototype._cellValue = function (data) {
+    var field = this.params.colDef.field;
+    var v = data ? data[field] : '';
+    if (v === null || v === undefined || v === '') return '—';
+    return String(v);
+};
+EtaSetColumnFilter.prototype._allValues = function () {
+    var values = new Set(), self = this;
+    this.params.api.forEachNode(function (node) {
+        if (node.data) values.add(self._cellValue(node.data));
+    });
+    return Array.from(values).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
+};
+EtaSetColumnFilter.prototype._buildGui = function () {
+    var self = this, all = this._allValues();
+    this.gui.innerHTML = '';
+    var search = document.createElement('input');
+    search.type = 'text';
+    search.placeholder = 'Search...';
+    search.className = 'sm-ag-set-search';
+    this.gui.appendChild(search);
+    var list = document.createElement('div');
+    list.className = 'sm-ag-set-list';
+    this.gui.appendChild(list);
+    var render = function (term) {
+        list.innerHTML = '';
+        all.filter(function (v) { return !term || v.toLowerCase().indexOf(term.toLowerCase()) >= 0; }).forEach(function (v) {
+            var row = document.createElement('label');
+            row.className = 'sm-ag-set-option';
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = self.selected.has(v);
+            cb.onchange = function () {
+                if (cb.checked) self.selected.add(v); else self.selected.delete(v);
+                self.params.filterChangedCallback();
+            };
+            row.appendChild(cb);
+            row.appendChild(document.createTextNode(' ' + v));
+            list.appendChild(row);
+        });
+    };
+    render('');
+    search.oninput = function () { render(search.value); };
+    var actions = document.createElement('div');
+    actions.className = 'sm-ag-set-actions';
+    var btnAll = document.createElement('button');
+    btnAll.type = 'button';
+    btnAll.textContent = 'Select all';
+    btnAll.onclick = function () { all.forEach(function (v) { self.selected.add(v); }); render(search.value); self.params.filterChangedCallback(); };
+    var btnClear = document.createElement('button');
+    btnClear.type = 'button';
+    btnClear.textContent = 'Clear';
+    btnClear.onclick = function () { self.selected.clear(); render(search.value); self.params.filterChangedCallback(); };
+    actions.appendChild(btnAll);
+    actions.appendChild(btnClear);
+    this.gui.appendChild(actions);
+};
+EtaSetColumnFilter.prototype.getGui = function () { return this.gui; };
+EtaSetColumnFilter.prototype.isFilterActive = function () { return this.selected.size > 0; };
+EtaSetColumnFilter.prototype.doesFilterPass = function (params) {
+    if (!this.selected.size) return true;
+    return this.selected.has(this._cellValue(params.data));
+};
+EtaSetColumnFilter.prototype.getModel = function () { return this.selected.size ? { values: Array.from(this.selected) } : null; };
+EtaSetColumnFilter.prototype.setModel = function (model) {
+    this.selected = new Set(model && model.values ? model.values : []);
+    this._buildGui();
+};
+EtaSetColumnFilter.prototype.destroy = function () {};
+
 function etaGetColumns() {
     const tab = ETA_STATE.activeTab;
 
@@ -3401,7 +3497,7 @@ function etaGetColumns() {
         return Object.assign({
             field: f,
             headerName: h,
-            filter: 'agTextColumnFilter',
+            filter: EtaSetColumnFilter,
             width: w || 130,
             resizable: true,
             sortable: true
@@ -3419,9 +3515,7 @@ function etaGetColumns() {
         col('CUSTOMER_SEGMENT', 'Segment', 100), col('NATIONALITY', 'Nationality', 110),
         col('EMARATI_NATIONAL', 'Emirati', 85), col('SERVICE', 'Service', 130),
         col('CALL_CENTER', 'Call Center', 110), col('DESCRIPTION', 'Description', 185),
-        col('REPEATED_AGEING', 'Rep Ageing', 95, {
-            filter: 'agNumberColumnFilter'
-        }),
+        col('REPEATED_AGEING', 'Rep Ageing', 95),
         col('SIGNATURE_ACCOUNT', 'Signature', 90), col('IF_NEW_TRIPLET', 'New Triplet', 95),
         col('LANGUAGE', 'Language', 90), col('EMTYAZ_SEGMENT', 'Emtyaz Seg', 100),
         col('LM', 'Line Manager', 130), col('SM', 'Service Manager', 140), col('Week', 'Week', 72), col('Month', 'Month', 82)
@@ -3462,7 +3556,6 @@ function etaGetColumns() {
         }),
         col('AGEING_QUEUE', 'Ageing Bucket', 118),
         col('AGEING_QUEUE_RAW', 'Ageing (hrs)', 100, {
-            filter: 'agNumberColumnFilter',
             type: 'numericColumn'
         }),
         col('CUSTOMER_SEGMENT', 'Segment', 100),
@@ -3544,7 +3637,7 @@ function etaRenderGrid(data) {
         rowData: data,
         defaultColDef: {
             sortable: true,
-            filter: true,
+            filter: EtaSetColumnFilter,
             resizable: true,
             minWidth: 70
         },
@@ -3575,6 +3668,7 @@ function etaRenderGrid(data) {
         },
         onGridReady: p => {
             ETA_STATE.gridApi = p.api;
+            if (ETA_STATE.gridSearch) p.api.setGridOption('quickFilterText', ETA_STATE.gridSearch);
         },
         getRowStyle: p => p.node.rowIndex % 2 === 1 ? {
             background: 'rgba(168,85,247,.04)'
@@ -3583,7 +3677,8 @@ function etaRenderGrid(data) {
 }
 
 window.etaSearchGrid = function(v) {
-    if (ETA_STATE.gridApi) ETA_STATE.gridApi.setGridOption('quickFilterText', v);
+    ETA_STATE.gridSearch = v || '';
+    if (ETA_STATE.gridApi) ETA_STATE.gridApi.setGridOption('quickFilterText', ETA_STATE.gridSearch);
 };
 window.etaExportGrid = function() {
     var data = etaGetFiltered();
