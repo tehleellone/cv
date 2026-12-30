@@ -978,6 +978,18 @@
             width: 100%;
         }
 
+        #editRequestView .sm-edit-eta-scope {
+            margin: 0 0 1rem;
+            font-size: .8rem;
+            color: var(--t2);
+            line-height: 1.45;
+        }
+
+        #editRequestView .sm-edit-eta-scope strong {
+            color: var(--t1);
+            font-weight: 700;
+        }
+
         #editRequestView .sm-edit-eta-grid {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -14048,27 +14060,64 @@ else if (sectionId === 'portalAnalyticsView') {
         window._smEditEtaCache = null;
 
         function smEditEtaNorm(code) {
-            return String(code || '').replace(/^"+|"+$/g, '').trim();
+            if (code === null || code === undefined || code === '') return '';
+            if (typeof code === 'number' && isFinite(code)) return String(code);
+            return String(code).replace(/^"+|"+$/g, '').trim();
+        }
+
+        function smEditEtaSmRows() {
+            return (typeof ALL_DATA !== 'undefined' && ALL_DATA) ? ALL_DATA : (window.ALL_DATA || []);
+        }
+
+        function smEditEtaAccountScope(account) {
+            const root = smEditEtaNorm(account && account.code);
+            const children = [];
+            const seen = {};
+            smEditEtaSmRows().forEach(function (row) {
+                if (!row || !row.code) return;
+                const code = smEditEtaNorm(row.code);
+                const parent = smEditEtaNorm(row.parent);
+                if (!code || code === root || seen[code]) return;
+                if (parent === root) {
+                    seen[code] = true;
+                    children.push({
+                        code: code,
+                        name: row.customer || row.Customer_x0020_Name || ''
+                    });
+                }
+            });
+            const codes = root ? [root].concat(children.map(function (c) { return c.code; })) : children.map(function (c) { return c.code; });
+            return {
+                root: root,
+                rootName: (account && (account.customer || account.Customer_x0020_Name)) || '',
+                children: children,
+                codes: codes
+            };
         }
 
         function smEditEtaAccountCodes(account) {
-            const codes = [];
-            const root = smEditEtaNorm(account && account.code);
-            if (root) codes.push(root);
-            (ALL_DATA || []).forEach(function (row) {
-                if (!row || !row.code) return;
-                if (smEditEtaNorm(row.parent) === root && smEditEtaNorm(row.code) !== root) {
-                    codes.push(smEditEtaNorm(row.code));
-                }
-            });
-            return codes;
+            return smEditEtaAccountScope(account).codes;
         }
 
         function smEditEtaMatches(rowCode, codes) {
             const value = smEditEtaNorm(rowCode);
             if (!value) return false;
-            return (codes || []).some(function (code) {
-                return value === code || value.indexOf(code + '.') === 0;
+            return (codes || []).indexOf(value) >= 0;
+        }
+
+        function smEditEtaRowAccount(row, kind) {
+            return smEditEtaNorm(kind === 'activities' ? (row.ACCOUNT_CODE || row.ACCOUNT_NUMBER) : (row.ACCOUNT_NUMBER || row.ACCOUNT_CODE));
+        }
+
+        function smEditEtaAnnotateRows(rows, kind, scope) {
+            return (rows || []).map(function (row) {
+                const code = smEditEtaRowAccount(row, kind);
+                const child = (scope.children || []).find(function (c) { return c.code === code; });
+                return Object.assign({}, row, {
+                    _etaAccount: code,
+                    _etaRelation: child ? 'Child' : 'Parent',
+                    _etaAccountName: child ? (child.name || '') : (scope.rootName || '')
+                });
             });
         }
 
@@ -14081,6 +14130,7 @@ else if (sectionId === 'portalAnalyticsView') {
                 drill: '',
                 filterYear: '',
                 filterMonth: '',
+                scope: null,
                 tts: [],
                 events: [],
                 activities: []
@@ -14256,7 +14306,7 @@ else if (sectionId === 'portalAnalyticsView') {
             if (!body || !state) return;
             let html = '<div class="sm-edit-eta-toolbar">';
             html += '<button type="button" class="export-btn" onclick="smLoadEditEtaData()"' + (state.loading ? ' disabled' : '') + '>Load Data</button>';
-            html += '<div style="font-size:.8rem;color:var(--t2);">Loads TT, Events, and Activities for this account only when you click Load Data.</div></div>';
+            html += '<div style="font-size:.8rem;color:var(--t2);">Loads TT, Events, and Activities for this account and its child accounts from the SM list.</div></div>';
             if (state.loading) {
                 html += '<div class="sm-load-stage" style="width:100%;padding:.4rem 0 1rem;">' +
                     '<h3 class="sm-load-title">Loading account activity</h3>' +
@@ -14288,6 +14338,7 @@ else if (sectionId === 'portalAnalyticsView') {
                     }).join('') +
                     '</select></div>';
                 html += '</div>';
+                html += smEditEtaScopeHtml(state, tts, events, activities);
                 html += '<div class="sm-edit-eta-grid">';
                 html += smEditEtaTileHtml('tt', 'Trouble Tickets', tts.length, smEditEtaTTStats(tts));
                 html += smEditEtaTileHtml('events', 'Events', events.length, smEditEtaEventStats(events));
@@ -14298,6 +14349,26 @@ else if (sectionId === 'portalAnalyticsView') {
             body.innerHTML = html;
         }
 
+        function smEditEtaScopeHtml(state, tts, events, activities) {
+            const scope = state.scope || smEditEtaAccountScope(state.account);
+            const allRows = [].concat(tts || [], events || [], activities || []);
+            function countFor(code) {
+                return allRows.filter(function (r) { return r._etaAccount === code; }).length;
+            }
+            let html = '<div class="sm-edit-eta-scope"><strong>Account ' + smEscapeHtml(scope.root) + '</strong>';
+            if (scope.rootName) html += ' · ' + smEscapeHtml(scope.rootName);
+            html += ' · ' + countFor(scope.root) + ' records';
+            if (!scope.children.length) {
+                html += '<div>No child accounts in the SM list.</div>';
+            } else {
+                html += '<div>Children: ' + scope.children.map(function (child) {
+                    return smEscapeHtml(child.code) + (child.name ? ' ' + smEscapeHtml(child.name) : '') + ' (' + countFor(child.code) + ')';
+                }).join(' · ') + '</div>';
+            }
+            html += '</div>';
+            return html;
+        }
+
         function smEditEtaDrillHtml(state) {
             const kind = state.drill;
             let title = 'Details';
@@ -14305,21 +14376,21 @@ else if (sectionId === 'portalAnalyticsView') {
             let rows = [];
             if (kind === 'tt') {
                 title = 'Trouble Ticket drill-down';
-                headers = ['Ticket', 'Type', 'Status', 'SLA', 'Opened', 'Closed', 'Description'];
+                headers = ['Account', 'Relation', 'Ticket', 'Type', 'Status', 'SLA', 'Opened', 'Closed', 'Description'];
                 rows = smEditEtaFilteredRows(state, 'tt').map(function (r) {
-                    return [r.TICKET_NUMBER, r.TYPE, r.TT_STATUS, r.SLA, r.OPEN_TIME, r.CLOSE_DATE, r.DESCRIPTION];
+                    return [r._etaAccount, r._etaRelation, r.TICKET_NUMBER, r.TYPE, r.TT_STATUS, r.SLA, r.OPEN_TIME, r.CLOSE_DATE, r.DESCRIPTION];
                 });
             } else if (kind === 'events') {
                 title = 'Events and complaints monitoring';
-                headers = ['Request Type', 'Request number', 'Description', 'Status', 'Comments'];
+                headers = ['Account', 'Relation', 'Request Type', 'Request number', 'Description', 'Status', 'Comments'];
                 rows = smEditEtaFilteredRows(state, 'events').map(function (r) {
-                    return [r.TYPE || 'NA', r.SERVICE_NUMBER || r.ACCOUNT_NUMBER || 'NA', r.DESCRIPTION || r.SUB_AREA || 'NA', r.STATUS || 'NA', r.AREA || 'NA'];
+                    return [r._etaAccount, r._etaRelation, r.TYPE || 'NA', r.SERVICE_NUMBER || r.ACCOUNT_NUMBER || 'NA', r.DESCRIPTION || r.SUB_AREA || 'NA', r.STATUS || 'NA', r.AREA || 'NA'];
                 });
             } else {
                 title = 'Service Request Monitoring – Mobile & Fixed';
-                headers = ['Request Type', 'Description', 'Status', 'Due date', 'Comments'];
+                headers = ['Account', 'Relation', 'Request Type', 'Description', 'Status', 'Due date', 'Comments'];
                 rows = smEditEtaFilteredRows(state, 'activities').map(function (r) {
-                    return [r.ACTIVITY_TYPE || r.OPTY_AREA || 'Activity', (r.DESCRIPTION || '') + (r.ACTIVITY_ID ? ' · Activity # ' + r.ACTIVITY_ID : ''), r.ACTIVITY_STATUS, r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION, r.COMMENTS];
+                    return [r._etaAccount, r._etaRelation, r.ACTIVITY_TYPE || r.OPTY_AREA || 'Activity', (r.DESCRIPTION || '') + (r.ACTIVITY_ID ? ' · Activity # ' + r.ACTIVITY_ID : ''), r.ACTIVITY_STATUS, r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION, r.COMMENTS];
                 });
             }
             let html = '<div class="sm-edit-eta-drill"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:.65rem;">' +
@@ -14365,7 +14436,7 @@ else if (sectionId === 'portalAnalyticsView') {
             if (!res.ok) throw new Error('Could not read ' + path.split('/').pop());
             if (typeof XLSX === 'undefined') throw new Error('Excel reader is not loaded.');
             const workbook = XLSX.read(new Uint8Array(await res.arrayBuffer()), { type: 'array', cellDates: true });
-            return XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '' });
+            return XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '', raw: false });
         }
 
         function smEditEtaDate(val) {
@@ -14466,10 +14537,11 @@ else if (sectionId === 'portalAnalyticsView') {
             smRenderEditEtaSection();
             try {
                 const cache = await smEnsureEditEtaCache(state);
-                const codes = smEditEtaAccountCodes(state.account);
-                state.tts = (cache.tts || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_NUMBER, codes); });
-                state.events = (cache.events || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_NUMBER, codes); });
-                state.activities = (cache.activities || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_CODE, codes); });
+                const scope = smEditEtaAccountScope(state.account);
+                state.scope = scope;
+                state.tts = smEditEtaAnnotateRows((cache.tts || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_NUMBER || r.ACCOUNT_CODE, scope.codes); }), 'tt', scope);
+                state.events = smEditEtaAnnotateRows((cache.events || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_NUMBER || r.ACCOUNT_CODE, scope.codes); }), 'events', scope);
+                state.activities = smEditEtaAnnotateRows((cache.activities || []).filter(function (r) { return smEditEtaMatches(r.ACCOUNT_CODE || r.ACCOUNT_NUMBER, scope.codes); }), 'activities', scope);
                 state.loaded = true;
                 state.loading = false;
                 state.drill = '';
