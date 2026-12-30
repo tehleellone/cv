@@ -14444,6 +14444,13 @@ else if (sectionId === 'portalAnalyticsView') {
             const s = String(val).trim();
             const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
             if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3]);
+            const dmy = s.match(/^(\d{1,2})[\/\-]([A-Za-z]{3}|\d{1,2})[\/\-](\d{4})/);
+            if (dmy) {
+                const months = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11 };
+                const monToken = String(dmy[2]).toLowerCase();
+                const mi = months[monToken] != null ? months[monToken] : (parseInt(dmy[2], 10) - 1);
+                if (mi >= 0) return new Date(+dmy[3], mi, +dmy[1]);
+            }
             const d = new Date(s);
             return isNaN(d.getTime()) ? null : d;
         }
@@ -14459,7 +14466,7 @@ else if (sectionId === 'portalAnalyticsView') {
         }
 
         function smEditEtaRowPeriod(row, kind) {
-            if (row && row.Year && (row.Month || row._etaMonthNum)) {
+            if (row && row.Year && String(row.Year) !== 'NaN' && (row.Month || row._etaMonthNum)) {
                 const monthName = String(row.Month || '').split('-')[0];
                 const monthIdx = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(monthName);
                 return {
@@ -14771,7 +14778,13 @@ else if (sectionId === 'portalAnalyticsView') {
 
         function smEditEtaDate(val) {
             if (!val) return '';
-            if (val instanceof Date && !isNaN(val.getTime())) return val.toISOString().split('T')[0];
+            const parsed = smEditEtaParseDate(val);
+            if (parsed) {
+                return parsed.getFullYear() + '-' + String(parsed.getMonth() + 1).padStart(2, '0') + '-' + String(parsed.getDate()).padStart(2, '0');
+            }
+            if (val instanceof Date && !isNaN(val.getTime())) {
+                return val.getFullYear() + '-' + String(val.getMonth() + 1).padStart(2, '0') + '-' + String(val.getDate()).padStart(2, '0');
+            }
             return String(val);
         }
 
@@ -14783,10 +14796,18 @@ else if (sectionId === 'portalAnalyticsView') {
                 (etaData.activities && etaData.activities.length)
             ));
             if (etaHasRows) {
+                const stamp = function (row, dateVal) {
+                    const period = smEditEtaPeriodFromDate(smEditEtaDate(dateVal));
+                    return Object.assign({}, row, {
+                        Year: period.year,
+                        Month: period.month,
+                        _etaMonthNum: period.monthNum
+                    });
+                };
                 window._smEditEtaCache = {
-                    tts: etaData.tts || [],
-                    events: etaData.events || [],
-                    activities: etaData.activities || []
+                    tts: (etaData.tts || []).map(function (r) { return stamp(r, r.OPEN_TIME || r.CLOSE_DATE); }),
+                    events: (etaData.events || []).map(function (r) { return stamp(r, r.CREATED || r.Date); }),
+                    activities: (etaData.activities || []).map(function (r) { return stamp(r, r.ACTIVITY_CREATION || r.ACTIVITY_CLOSE_DT); })
                 };
                 return window._smEditEtaCache;
             }
@@ -16562,7 +16583,7 @@ else if (sectionId === 'portalAnalyticsView') {
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/semailbox.js"></script>
   <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/tsm-se.js?v=tsmse14"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-upload.js?v=smup10"></script>
-    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-msr-pdf.js?v=msr2"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/sm-msr-pdf.js?v=msr4"></script>
     <script>
     </script>
 </body>
