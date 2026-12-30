@@ -380,6 +380,57 @@
             '@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}';
     }
 
+    function rowDate(row, kind) {
+        if (kind === 'tt') return parseDate(row.OPEN_TIME || row.CLOSE_DATE);
+        if (kind === 'events') return parseDate(row.CREATED || row.Date);
+        return parseDate(row.ACTIVITY_CREATION || row.ACTIVITY_CLOSE_DT);
+    }
+
+    function rowMonthKey(row, kind) {
+        var d = rowDate(row, kind);
+        if (d) return monthKeyFromDate(d);
+        if (row && row.Year && String(row.Year) !== 'NaN' && (row._etaMonthNum || row.Month)) {
+            var monthNum = row._etaMonthNum;
+            if (!monthNum && row.Month) {
+                var idx = MONTHS_SHORT.indexOf(String(row.Month).split('-')[0]);
+                if (idx >= 0) monthNum = idx + 1;
+            }
+            if (monthNum) return String(row.Year) + '-' + String(monthNum).padStart(2, '0');
+        }
+        return '';
+    }
+
+    function monthsWithData(eta) {
+        var keys = {};
+        [['tt', eta.tts], ['events', eta.events], ['activities', eta.activities]].forEach(function (pair) {
+            (pair[1] || []).forEach(function (row) {
+                var key = rowMonthKey(row, pair[0]);
+                if (key) keys[key] = true;
+            });
+        });
+        return Object.keys(keys).sort();
+    }
+
+    function monthInfoFromKey(key) {
+        var p = String(key || '').split('-');
+        var date = new Date(+p[0], +p[1] - 1, 1);
+        if (typeof getMonthInfo === 'function') return getMonthInfo(date);
+        return {
+            label: MONTHS_SHORT[date.getMonth()] + '-' + String(date.getFullYear()).slice(-2),
+            field: MONTHS_SHORT[date.getMonth()] + '_x002d_' + String(date.getFullYear()).slice(-2),
+            month: date.getMonth(),
+            year: date.getFullYear()
+        };
+    }
+
+    function lastThreeMonthsForReview(reviewDate) {
+        var months = [];
+        for (var i = 2; i >= 0; i--) {
+            months.push(monthInfoFromKey(monthKeyFromDate(new Date(reviewDate.getFullYear(), reviewDate.getMonth() - i, 1))));
+        }
+        return months;
+    }
+
     async function collectModel() {
         var account = window.EDIT_ACCOUNT_DATA;
         if (!account && window.EDIT_ACCOUNT_CODE && window.ALL_DATA) {
@@ -394,47 +445,58 @@
         if (!eta || !eta.loaded) throw new Error('Load TT Events Activities before extracting the review.');
 
         var rateState = window._smRatePlanState || {};
-        var reviewDate = rateState.date ? new Date(rateState.date) : new Date();
+        var available = monthsWithData(eta);
+        var reviewDate;
         if (eta.filterYear && eta.filterMonth) {
             reviewDate = new Date(+eta.filterYear, +eta.filterMonth - 1, 1);
-        } else if (typeof getPreviousMonth === 'function') {
-            var prev = getPreviousMonth();
-            reviewDate = new Date(prev.year, prev.month, 1);
+        } else {
+            var prevKeyGuess = '';
+            if (typeof getPreviousMonth === 'function') {
+                var prev = getPreviousMonth();
+                prevKeyGuess = prev.year + '-' + String(prev.month + 1).padStart(2, '0');
+            } else {
+                var now = new Date();
+                prevKeyGuess = monthKeyFromDate(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+            }
+            var chosen = available.indexOf(prevKeyGuess) >= 0 ? prevKeyGuess : (available[available.length - 1] || prevKeyGuess);
+            var parts = String(chosen).split('-');
+            reviewDate = new Date(+parts[0], +parts[1] - 1, 1);
         }
         var monthKey = monthKeyFromDate(reviewDate);
         var prevKey = prevMonthKey(monthKey);
-        var year = String(reviewDate.getFullYear());
-        var monthNum = String(reviewDate.getMonth() + 1);
 
         function inMonth(row, kind) {
-            if (typeof smEditEtaMatchesPeriod === 'function') return smEditEtaMatchesPeriod(row, kind, year, monthNum);
-            return true;
+            return rowMonthKey(row, kind) === monthKey;
         }
 
-        var currentPlans = workingPlans(rateState);
-        if (!currentPlans.length) currentPlans = planRowsFromState(rateState, monthKey);
+        var currentPlans = planRowsFromState(rateState, monthKey);
+        if (!currentPlans.length) currentPlans = workingPlans(rateState);
         var prevPlans = planRowsFromState(rateState, prevKey);
         var changes = currentPlans.filter(function (p) { return p.changeType === 'New service' || p.changeType === 'Reducing'; });
 
         var activities = (eta.activities || []).filter(function (r) { return inMonth(r, 'activities'); });
         var tickets = (eta.tts || []).filter(function (r) { return inMonth(r, 'tt'); });
         var events = (eta.events || []).filter(function (r) { return inMonth(r, 'events'); });
-        var complaints = events.filter(isComplaint).map(function (r) { return Object.assign({ _source: 'Event' }, r); });
+        var complaints = events.filter(isComplaint).map(function (r) { return Object.assign({ _source: 'Event' }, r); })
+            .concat(tickets.filter(isComplaint).map(function (r) { return Object.assign({ _source: 'TT' }, r); }));
 
-        var months = typeof getLastThreeCompletedMonths === 'function' ? getLastThreeCompletedMonths() : [];
+        var months = lastThreeMonthsForReview(reviewDate);
         var revenue = revenueSeries(account, months);
         var monthLabels = months.map(function (m) { return m.label; });
         var revenueRows = [[account.code, 'Parent'].concat(revenue.map(function (r) { return money(r.value); }))];
         var scope = eta.scope || (typeof smEditEtaAccountScope === 'function' ? smEditEtaAccountScope(account) : { children: [] });
+        var childRevenue = [];
         (scope.children || []).forEach(function (child) {
             var childAcc = (typeof ALL_DATA !== 'undefined' ? ALL_DATA : []).find(function (a) { return a.code === child.code; });
             var series = revenueSeries(childAcc, months);
             revenueRows.push([child.code, 'Child'].concat(series.map(function (r) { return money(r.value); })));
+            childRevenue.push({ code: child.code, name: child.name || child.code, series: series });
         });
 
         return {
             customer: account.customer || account.code,
             accountCode: account.code,
+            monthKey: monthKey,
             monthLabel: monthLabel(monthKey),
             prevMonthLabel: monthLabel(prevKey),
             currentPlans: currentPlans,
@@ -446,186 +508,359 @@
             complaints: complaints,
             revenue: revenue,
             revenueMonths: monthLabels,
-            revenueRows: revenueRows
+            revenueMonthNames: months.map(function (m) { return MONTHS[m.month]; }),
+            revenueRows: revenueRows,
+            childRevenue: childRevenue
         };
     }
 
-    function loadPptxGen() {
-        if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
+    function loadScript(src, globalName) {
+        if (window[globalName]) return Promise.resolve(window[globalName]);
         return new Promise(function (resolve, reject) {
             var s = document.createElement('script');
-            s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
+            s.src = src;
             s.onload = function () {
-                if (window.PptxGenJS) resolve(window.PptxGenJS);
-                else reject(new Error('PowerPoint library did not load.'));
+                if (window[globalName]) resolve(window[globalName]);
+                else reject(new Error(globalName + ' did not load.'));
             };
-            s.onerror = function () { reject(new Error('Could not load the PowerPoint library.')); };
+            s.onerror = function () { reject(new Error('Could not load ' + src)); };
             document.head.appendChild(s);
         });
     }
 
-    function pptTable(headers, rows) {
-        var head = headers.map(function (h) {
-            return { text: String(h), options: { fill: { color: 'F6EFFF' }, color: '1E1133', bold: true, align: 'left' } };
+    function xmlDoc(xml) {
+        return new DOMParser().parseFromString(xml, 'application/xml');
+    }
+
+    function xmlText(doc) {
+        return new XMLSerializer().serializeToString(doc);
+    }
+
+    function localName(node) {
+        return node.localName || String(node.nodeName || '').split(':').pop();
+    }
+
+    function childrenBy(node, name) {
+        return Array.prototype.filter.call(node.childNodes || [], function (child) {
+            return child.nodeType === 1 && localName(child) === name;
         });
-        var body = (rows.length ? rows : [headers.map(function (_, i) { return i === 0 ? 'No records for this month.' : ''; })]).map(function (row) {
-            return row.map(function (cell) {
-                return { text: String(cell == null || cell === '' ? '—' : cell), options: { color: '1E1133', align: 'left' } };
+    }
+
+    function allBy(node, name) {
+        var out = [];
+        function walk(n) {
+            if (!n) return;
+            if (n.nodeType === 1 && localName(n) === name) out.push(n);
+            Array.prototype.forEach.call(n.childNodes || [], walk);
+        }
+        walk(node);
+        return out;
+    }
+
+    function setTextNodes(container, value) {
+        var texts = allBy(container, 't');
+        var text = value == null ? '' : String(value);
+        if (!texts.length) return;
+        texts[0].textContent = text;
+        for (var i = 1; i < texts.length; i++) texts[i].textContent = '';
+    }
+
+    function replaceExactText(doc, from, to) {
+        allBy(doc, 't').forEach(function (node) {
+            if ((node.textContent || '') === from) node.textContent = to;
+        });
+    }
+
+    function fillTable(table, rows) {
+        var trs = childrenBy(table, 'tr');
+        for (var r = 1; r < trs.length; r++) {
+            var cells = childrenBy(trs[r], 'tc');
+            var row = rows[r - 1] || [];
+            cells.forEach(function (cell, c) {
+                setTextNodes(cell, row[c] == null || row[c] === '' ? '' : row[c]);
             });
-        });
-        return [head].concat(body);
+        }
     }
 
-    function addSlideChrome(slide, model, title) {
-        slide.addShape('rect', { x: 0, y: 0, w: 13.33, h: 0.12, fill: { color: '7C3AED' } });
-        slide.addText('du  ·  Monthly Service Review', { x: 0.4, y: 0.22, w: 7, h: 0.24, fontSize: 11, color: '7C3AED', bold: true, margin: 0 });
-        slide.addText(model.customer + '  ·  ' + model.accountCode + '  ·  ' + model.monthLabel, {
-            x: 6.4, y: 0.22, w: 6.5, h: 0.24, fontSize: 11, color: '4B3F6B', align: 'right', margin: 0
-        });
-        slide.addText(title, { x: 0.4, y: 0.48, w: 12.5, h: 0.38, fontSize: 22, color: '1E1133', bold: true, margin: 0 });
+    function ordinalDate(val) {
+        var d = parseDate(val);
+        if (!d) return val || '';
+        var day = d.getDate();
+        var suf = (day % 10 === 1 && day !== 11) ? 'st' : (day % 10 === 2 && day !== 12) ? 'nd' : (day % 10 === 3 && day !== 13) ? 'rd' : 'th';
+        return String(day).padStart(2, '0') + suf + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
     }
 
-    function addKpis(slide, items, y) {
-        items.forEach(function (item, i) {
-            var x = 0.4 + i * 3.2;
-            slide.addShape('roundRect', { x: x, y: y, w: 3.0, h: 0.78, fill: { color: 'FAF6FF' }, rectRadius: 0.08 });
-            slide.addText(String(item.value), { x: x + 0.12, y: y + 0.08, w: 2.76, h: 0.36, fontSize: 18, bold: true, color: '1E1133', margin: 0 });
-            slide.addText(item.label, { x: x + 0.12, y: y + 0.44, w: 2.76, h: 0.24, fontSize: 11, color: '4B3F6B', margin: 0 });
+    function activityTypeLabel(row) {
+        var area = String(row.OPTY_AREA || row.ACTIVITY_TYPE || '').trim();
+        if (/vas/i.test(area)) return 'VAS';
+        if (/bill/i.test(area)) return 'Billing';
+        if (/service detail/i.test(area)) return 'Service Details';
+        return area || 'Service Details';
+    }
+
+    function activityChartBucket(row) {
+        var label = activityTypeLabel(row).toLowerCase();
+        if (label.indexOf('vas') >= 0) return 'VAS';
+        if (label.indexOf('bill') >= 0) return 'Billing';
+        if (label.indexOf('activ') >= 0) return 'Activation';
+        if (label.indexOf('regist') >= 0) return 'Registration';
+        if (label.indexOf('suspen') >= 0) return 'Suspension';
+        if (label.indexOf('modif') >= 0) return 'Modification';
+        if (label.indexOf('cancel') >= 0) return 'Cancellation';
+        if (label.indexOf('service') >= 0) return 'Other';
+        return 'Other';
+    }
+
+    function updateChartCaches(xml, series) {
+        var doc = xmlDoc(xml);
+        var sers = allBy(doc, 'ser');
+        series.forEach(function (item, idx) {
+            var ser = sers[idx];
+            if (!ser) return;
+            if (item.cats) {
+                var catVals = allBy(allBy(ser, 'cat')[0] || ser, 'v');
+                item.cats.forEach(function (cat, i) {
+                    if (catVals[i]) catVals[i].textContent = String(cat);
+                });
+            }
+            if (item.vals) {
+                var numVals = allBy(allBy(ser, 'val')[0] || ser, 'v');
+                item.vals.forEach(function (val, i) {
+                    if (numVals[i]) numVals[i].textContent = String(val);
+                });
+            }
+        });
+        return xmlText(doc);
+    }
+
+    async function fetchTemplateBuffer() {
+        var urls = [
+            'msr-template.pptx',
+            '/msr-template.pptx',
+            'http://sharedspaces:8086/sites/SM/Shared%20Documents/msr-template.pptx',
+            'http://sharedspaces:8086/sites/SM/Shared%20Documents/ServiceManagement/msr-template.pptx'
+        ];
+        var lastErr = '';
+        for (var i = 0; i < urls.length; i++) {
+            try {
+                var res = await fetch(urls[i], { credentials: 'include' });
+                if (res.ok) return await res.arrayBuffer();
+                lastErr = urls[i] + ' (' + res.status + ')';
+            } catch (err) {
+                lastErr = err.message || String(err);
+            }
+        }
+        throw new Error('Could not load the Monthly Service Review template. Publish msr-template.pptx. ' + lastErr);
+    }
+
+    function downloadBlob(blob, fileName) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    }
+
+    function plansForLob(plans, lob) {
+        return (plans || []).filter(function (p) { return p.lob === lob; });
+    }
+
+    function planTableRows(plans, start, count) {
+        var rows = [];
+        for (var i = 0; i < count; i++) {
+            var plan = plans[start + i];
+            rows.push(plan ? [plan.plan, plan.quantity] : ['', '']);
+        }
+        return rows;
+    }
+
+    function changeTableRows(changes) {
+        var counts = {
+            Activation: 0,
+            Migration: 0,
+            Modification: 0,
+            Suspension: 0,
+            Cancellation: 0
+        };
+        (changes || []).forEach(function (p) {
+            if (p.changeType === 'New service') counts.Activation += 1;
+            else if (p.changeType === 'Reducing') counts.Modification += 1;
+        });
+        return [
+            ['Activation', counts.Activation],
+            ['Migration', counts.Migration],
+            ['Modification', counts.Modification],
+            ['Suspension', counts.Suspension],
+            ['Cancellation', counts.Cancellation]
+        ];
+    }
+
+    function activityTableRows(rows) {
+        return (rows || []).map(function (r) {
+            return [
+                activityTypeLabel(r),
+                [r.DESCRIPTION, r.ACTIVITY_ID ? ('Activity # ' + r.ACTIVITY_ID) : ''].filter(Boolean).join(' '),
+                r.ACTIVITY_STATUS || '',
+                ordinalDate(r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION),
+                r.COMMENTS || (isCompletedStatus(r.ACTIVITY_STATUS) ? 'Request completed' : '')
+            ];
         });
     }
 
-    async function buildPpt(model) {
-        var PptxGenJS = await loadPptxGen();
-        var pptx = new PptxGenJS();
-        pptx.defineLayout({ name: 'MSR', width: 13.33, height: 7.5 });
-        pptx.layout = 'MSR';
-        pptx.author = 'Service Management';
-        pptx.title = 'Monthly Service Review · ' + model.accountCode;
-        pptx.subject = model.customer + ' · ' + model.monthLabel;
+    async function fillTemplatePpt(model) {
+        var JSZip = await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'JSZip');
+        var zip = await JSZip.loadAsync(await fetchTemplateBuffer());
 
-        var cover = pptx.addSlide();
-        cover.addShape('rect', { x: 0, y: 0, w: 13.33, h: 7.5, fill: { color: '1A0A2E' } });
-        cover.addText('du', { x: 0.55, y: 0.4, w: 2, h: 0.3, fontSize: 16, color: 'FFFFFF', bold: true, margin: 0 });
-        cover.addShape('roundRect', { x: 0.55, y: 2.1, w: 8.4, h: 3.1, fill: { color: '1A0A2E' }, line: { color: 'FFFFFF', pt: 1 }, rectRadius: 0.12 });
-        cover.addText('Monthly Service Review', { x: 0.85, y: 2.3, w: 7.8, h: 0.45, fontSize: 26, color: 'FFFFFF', margin: 0 });
-        cover.addText(model.customer, { x: 0.85, y: 2.85, w: 7.8, h: 0.7, fontSize: 28, color: 'FFFFFF', bold: true, margin: 0 });
-        cover.addText(model.accountCode, { x: 0.85, y: 3.6, w: 7.8, h: 0.35, fontSize: 20, color: 'FFFFFF', margin: 0 });
-        cover.addText(model.monthLabel, { x: 0.85, y: 4.05, w: 7.8, h: 0.35, fontSize: 20, color: 'FFFFFF', margin: 0 });
-        cover.addText('Prepared for customer review  ·  Service Management', { x: 0.55, y: 6.9, w: 8, h: 0.25, fontSize: 12, color: 'C4B5FD', margin: 0 });
+        async function read(path) {
+            var file = zip.file(path);
+            if (!file) throw new Error('Template is missing ' + path);
+            return await file.async('string');
+        }
+        function write(path, value) {
+            zip.file(path, value);
+        }
 
-        var portfolio = pptx.addSlide();
-        addSlideChrome(portfolio, model, 'Portfolio overview');
-        addKpis(portfolio, [
-            { label: 'Mobile services', value: model.currentPlans.filter(function (p) { return p.lob === 'Mobile'; }).length },
-            { label: 'Fixed services', value: model.currentPlans.filter(function (p) { return p.lob === 'Fixed'; }).length },
-            { label: 'New services', value: model.changes.filter(function (p) { return p.changeType === 'New service'; }).length },
-            { label: 'Reducing', value: model.changes.filter(function (p) { return p.changeType === 'Reducing'; }).length }
-        ], 1.0);
-        portfolio.addText('Previous month  ·  ' + model.prevMonthLabel, { x: 0.4, y: 1.95, w: 6, h: 0.28, fontSize: 13, bold: true, color: '1E1133', margin: 0 });
-        portfolio.addTable(pptTable(['LOB', 'Service', 'Quantity'], model.prevPlans.map(function (p) { return [p.lob, p.plan, p.quantity]; })), {
-            x: 0.4, y: 2.28, w: 6.1, h: 2.3, colW: [1.3, 3.4, 1.4], border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 11, valign: 'middle'
-        });
-        portfolio.addText('Current services  ·  ' + model.monthLabel, { x: 6.8, y: 1.95, w: 6, h: 0.28, fontSize: 13, bold: true, color: '1E1133', margin: 0 });
-        portfolio.addTable(pptTable(['LOB', 'Service', 'Quantity'], model.currentPlans.map(function (p) { return [p.lob, p.plan, p.quantity]; })), {
-            x: 6.8, y: 2.28, w: 6.1, h: 2.3, colW: [1.3, 3.4, 1.4], border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 11, valign: 'middle'
-        });
-        portfolio.addText('Changes this month', { x: 0.4, y: 4.7, w: 6, h: 0.28, fontSize: 13, bold: true, color: '1E1133', margin: 0 });
-        portfolio.addTable(pptTable(['LOB', 'Service', 'Quantity', 'Change'], model.changes.map(function (p) { return [p.lob, p.plan, p.quantity, p.changeType]; })), {
-            x: 0.4, y: 5.02, w: 12.5, h: 1.9, colW: [1.6, 5.5, 2.2, 3.2], border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 11, valign: 'middle'
-        });
+        var cover = xmlDoc(await read('ppt/slides/slide1.xml'));
+        replaceExactText(cover, 'Shelf Drilling Management Services DMCC - 5.97338', model.customer + ' - ' + model.accountCode);
+        replaceExactText(cover, 'November 2026', model.monthLabel);
+        write('ppt/slides/slide1.xml', xmlText(cover));
+
+        var mobilePrev = plansForLob(model.prevPlans, 'Mobile');
+        var mobileCurr = plansForLob(model.currentPlans, 'Mobile');
+        var fixedPrev = plansForLob(model.prevPlans, 'Fixed');
+        var fixedCurr = plansForLob(model.currentPlans, 'Fixed');
+        var mobileChanges = changeTableRows(model.changes.filter(function (p) { return p.lob === 'Mobile'; }));
+        var fixedChanges = changeTableRows(model.changes.filter(function (p) { return p.lob === 'Fixed'; }));
+
+        async function fillPortfolio(slideNo, prevPlans, currPlans, changes, start, count) {
+            var path = 'ppt/slides/slide' + slideNo + '.xml';
+            var doc = xmlDoc(await read(path));
+            var tables = allBy(doc, 'tbl');
+            if (tables[0]) fillTable(tables[0], planTableRows(prevPlans, start, count));
+            if (tables[1]) fillTable(tables[1], changes);
+            if (tables[2]) fillTable(tables[2], planTableRows(currPlans, start, count));
+            replaceExactText(doc, 'Establishment Card Expiry: 10', '');
+            replaceExactText(doc, 'th', '');
+            replaceExactText(doc, ' May 2027', '');
+            write(path, xmlText(doc));
+        }
+        await fillPortfolio(3, mobilePrev, mobileCurr, mobileChanges, 0, 4);
+        await fillPortfolio(4, mobilePrev, mobileCurr, mobileChanges, 4, 4);
+        await fillPortfolio(5, fixedPrev, fixedCurr, fixedChanges, 0, 4);
+        await fillPortfolio(6, fixedPrev, fixedCurr, fixedChanges, 4, 3);
 
         var sla = slaForActivities(model.activities);
-        var act = pptx.addSlide();
-        addSlideChrome(act, model, 'Service requests  ·  Activities');
-        act.addText(sla.pct + '% of completed service requests closed within SLA (' + sla.met + ' of ' + sla.total + ').', {
-            x: 0.4, y: 0.95, w: 12.5, h: 0.28, fontSize: 13, color: '1E1133', margin: 0
+        var slide7 = xmlDoc(await read('ppt/slides/slide7.xml'));
+        var slaNodes = allBy(slide7, 't').filter(function (n) { return (n.textContent || '') === '100'; });
+        if (slaNodes[0]) slaNodes[0].textContent = String(sla.pct);
+        write('ppt/slides/slide7.xml', xmlText(slide7));
+
+        var completed = model.activities.filter(function (r) { return isCompletedStatus(r.ACTIVITY_STATUS); }).length;
+        var inProgress = Math.max(0, model.activities.length - completed);
+        write('ppt/charts/chart1.xml', updateChartCaches(await read('ppt/charts/chart1.xml'), [
+            { cats: ['Completed', 'In Progress'], vals: [completed, inProgress] }
+        ]));
+        var typeCats = ['Activation', 'Registration', 'Suspension', 'Modification', 'Cancellation', 'Other', 'Billing', 'VAS'];
+        var typeCounts = typeCats.map(function (cat) {
+            return model.activities.filter(function (r) { return activityChartBucket(r) === cat; }).length;
         });
-        addKpis(act, [
-            { label: 'Requests', value: model.activities.length },
-            { label: 'Completed', value: model.activities.filter(function (r) { return isCompletedStatus(r.ACTIVITY_STATUS); }).length },
-            { label: 'In progress', value: model.activities.filter(function (r) { return isOpenStatus(r.ACTIVITY_STATUS); }).length },
-            { label: 'SLA', value: sla.pct + '%' }
-        ], 1.3);
-        act.addChart(pptx.charts.BAR, [
-            { name: 'Status', labels: countBy(model.activities, function (r) { return isCompletedStatus(r.ACTIVITY_STATUS) ? 'Completed' : 'In Progress'; }).map(function (x) { return x.label; }), values: countBy(model.activities, function (r) { return isCompletedStatus(r.ACTIVITY_STATUS) ? 'Completed' : 'In Progress'; }).map(function (x) { return x.value; }) }
-        ], { x: 0.4, y: 2.2, w: 4.0, h: 2.2, barGrouping: 'clustered', showValue: true, chartColors: ['7C3AED'], showLegend: false, showTitle: true, title: 'Status' });
-        act.addChart(pptx.charts.BAR, [
-            { name: 'Type', labels: countBy(model.activities, function (r) { return r.OPTY_AREA || r.ACTIVITY_TYPE || 'Other'; }).map(function (x) { return x.label; }), values: countBy(model.activities, function (r) { return r.OPTY_AREA || r.ACTIVITY_TYPE || 'Other'; }).map(function (x) { return x.value; }) }
-        ], { x: 4.6, y: 2.2, w: 4.0, h: 2.2, barGrouping: 'clustered', showValue: true, chartColors: ['C724B1'], showLegend: false, showTitle: true, title: 'Service request type' });
-        act.addChart(pptx.charts.BAR, [
-            { name: 'LOB', labels: countBy(model.activities, function (r) { return r.OPTY_CD || 'Other'; }).map(function (x) { return x.label; }), values: countBy(model.activities, function (r) { return r.OPTY_CD || 'Other'; }).map(function (x) { return x.value; }) }
-        ], { x: 8.8, y: 2.2, w: 4.1, h: 2.2, barGrouping: 'clustered', showValue: true, chartColors: ['0F766E'], showLegend: false, showTitle: true, title: 'LOB' });
-        act.addTable(pptTable(
-            ['Account', 'Type', 'LOB', 'Description', 'Status', 'Due date'],
-            model.activities.slice(0, 6).map(function (r) { return [r._etaAccount, r.OPTY_AREA || r.ACTIVITY_TYPE, r.OPTY_CD, r.DESCRIPTION, r.ACTIVITY_STATUS, r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION]; })
-        ), { x: 0.4, y: 4.55, w: 12.5, h: 2.4, colW: [1.5, 1.6, 2.0, 4.5, 1.4, 1.5], border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 10, valign: 'middle' });
-
-        var ttSla = slaForTickets(model.tickets);
-        var tt = pptx.addSlide();
-        addSlideChrome(tt, model, 'Trouble tickets');
-        addKpis(tt, [
-            { label: 'Tickets', value: model.tickets.length },
-            { label: 'Completed', value: model.tickets.filter(function (r) { return isCompletedStatus(r.TT_STATUS); }).length },
-            { label: 'In progress', value: model.tickets.filter(function (r) { return isOpenStatus(r.TT_STATUS); }).length },
-            { label: 'SLA within target', value: ttSla.pct + '%' }
-        ], 1.0);
-        tt.addChart(pptx.charts.BAR, [
-            { name: 'Billing', labels: countBy(model.tickets, function (r) { return isBillingRow(r) ? 'Billing' : 'Non-Billing'; }).map(function (x) { return x.label; }), values: countBy(model.tickets, function (r) { return isBillingRow(r) ? 'Billing' : 'Non-Billing'; }).map(function (x) { return x.value; }) }
-        ], { x: 0.4, y: 1.95, w: 6.1, h: 2.3, showValue: true, chartColors: ['C724B1'], showLegend: false, showTitle: true, title: 'Billing vs other' });
-        tt.addChart(pptx.charts.BAR, [
-            { name: 'Area', labels: countBy(model.tickets, function (r) { return r.AREA || 'Other'; }).slice(0, 6).map(function (x) { return x.label; }), values: countBy(model.tickets, function (r) { return r.AREA || 'Other'; }).slice(0, 6).map(function (x) { return x.value; }) }
-        ], { x: 6.8, y: 1.95, w: 6.1, h: 2.3, showValue: true, chartColors: ['0F766E'], showLegend: false, showTitle: true, title: 'Service request type' });
-        tt.addTable(pptTable(
-            ['Account', 'Ticket', 'Type', 'Area', 'Status', 'SLA'],
-            model.tickets.slice(0, 7).map(function (r) { return [r._etaAccount, r.TICKET_NUMBER, r.TYPE, r.AREA, r.TT_STATUS, r.SLA]; })
-        ), { x: 0.4, y: 4.4, w: 12.5, h: 2.5, colW: [1.5, 2.2, 3.0, 2.4, 1.7, 1.7], border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 10, valign: 'middle' });
-
-        var events = model.events.filter(function (r) { return !isComplaint(r); });
-        var ev = pptx.addSlide();
-        addSlideChrome(ev, model, 'Events');
-        addKpis(ev, [
-            { label: 'Events', value: events.length },
-            { label: 'Completed', value: events.filter(function (r) { return isCompletedStatus(r.STATUS); }).length },
-            { label: 'In progress', value: events.filter(function (r) { return isOpenStatus(r.STATUS); }).length },
-            { label: 'Billing', value: events.filter(isBillingRow).length }
-        ], 1.0);
-        ev.addTable(pptTable(
-            ['Account', 'Type', 'Area', 'Sub area', 'Status', 'Service number', 'Created'],
-            events.slice(0, 10).map(function (r) { return [r._etaAccount, r.TYPE, r.AREA, r.SUB_AREA, r.STATUS, r.SERVICE_NUMBER, r.CREATED]; })
-        ), { x: 0.4, y: 2.0, w: 12.5, h: 4.8, colW: [1.5, 2.8, 2.2, 2.0, 1.6, 1.4, 1.0], border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 10, valign: 'middle' });
-
-        var comp = pptx.addSlide();
-        addSlideChrome(comp, model, 'Complaints');
-        comp.addText(model.complaints.length ? (model.complaints.length + ' complaint' + (model.complaints.length === 1 ? '' : 's') + ' recorded in ' + model.monthLabel + '.') : ('No complaints were reported in ' + model.monthLabel + '.'), {
-            x: 0.4, y: 0.95, w: 12.5, h: 0.28, fontSize: 13, color: '1E1133', margin: 0
+        write('ppt/charts/chart2.xml', updateChartCaches(await read('ppt/charts/chart2.xml'), [
+            { cats: typeCats, vals: typeCounts }
+        ]));
+        var lobCats = ['Service Detail', 'VAS', 'Billing'];
+        var lobCounts = lobCats.map(function (cat) {
+            return model.activities.filter(function (r) {
+                var label = activityTypeLabel(r);
+                if (cat === 'Service Detail') return label === 'Service Details' || (label !== 'VAS' && label !== 'Billing');
+                return label === cat;
+            }).length;
         });
-        addKpis(comp, [
-            { label: 'Complaints', value: model.complaints.length },
-            { label: 'Billing', value: model.complaints.filter(isBillingRow).length },
-            { label: 'Non-billing', value: model.complaints.filter(function (r) { return !isBillingRow(r); }).length },
-            { label: 'Closed', value: model.complaints.filter(function (r) { return isCompletedStatus(r.STATUS || r.TT_STATUS); }).length }
-        ], 1.3);
-        comp.addTable(pptTable(
-            ['Account', 'Source', 'Type', 'Area', 'Number', 'Status', 'Description'],
-            model.complaints.slice(0, 8).map(function (r) { return [r._etaAccount, r._source, r.TYPE, r.AREA || r.SUB_AREA, r.SERVICE_NUMBER || r.TICKET_NUMBER, r.STATUS || r.TT_STATUS, r.DESCRIPTION]; })
-        ), { x: 0.4, y: 2.25, w: 12.5, h: 4.5, colW: [1.4, 1.2, 2.6, 1.6, 1.6, 1.5, 2.6], border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 10, valign: 'middle' });
+        write('ppt/charts/chart3.xml', updateChartCaches(await read('ppt/charts/chart3.xml'), [
+            { cats: lobCats, vals: lobCounts }
+        ]));
 
-        var rev = pptx.addSlide();
-        addSlideChrome(rev, model, 'Revenue  ·  last 3 months');
-        addKpis(rev, model.revenue.map(function (r) { return { label: r.label, value: money(r.value) }; }), 1.0);
-        rev.addChart(pptx.charts.BAR, [
-            { name: 'Billed revenue', labels: model.revenue.map(function (r) { return r.label; }), values: model.revenue.map(function (r) { return Number(r.value) || 0; }) }
-        ], { x: 0.4, y: 1.95, w: 12.5, h: 2.5, showValue: true, chartColors: ['7C3AED'], showLegend: false, showTitle: true, title: 'Billed revenue' });
-        rev.addTable(pptTable(['Account', 'Relation'].concat(model.revenueMonths), model.revenueRows), {
-            x: 0.4, y: 4.6, w: 12.5, h: 2.2, border: [{ pt: 0.5, color: 'EAD9FF' }], fontFace: 'Calibri', fontSize: 11, valign: 'middle'
+        var activityRows = activityTableRows(model.activities);
+        for (var s = 0; s < 3; s++) {
+            var slideNo = 8 + s;
+            var path = 'ppt/slides/slide' + slideNo + '.xml';
+            var doc = xmlDoc(await read(path));
+            var tables = allBy(doc, 'tbl');
+            var chunk = [];
+            for (var i = 0; i < 4; i++) chunk.push(activityRows[s * 4 + i] || ['', '', '', '', '']);
+            if (tables[0]) fillTable(tables[0], chunk);
+            write(path, xmlText(doc));
+        }
+
+        var complaints = model.complaints || [];
+        var slide11 = xmlDoc(await read('ppt/slides/slide11.xml'));
+        allBy(slide11, 't').forEach(function (node) {
+            var t = node.textContent || '';
+            if (t === '100') node.textContent = String(complaints.length ? 100 : 0);
+            if (t === 'No complaints were reported in ') {
+                node.textContent = complaints.length
+                    ? (complaints.length + ' complaint' + (complaints.length === 1 ? '' : 's') + ' recorded in ')
+                    : 'No complaints were reported in ';
+            }
+            if (t === 'November') node.textContent = MONTHS[parseInt(model.monthKey.split('-')[1], 10) - 1];
+            if (t === ' 2026') node.textContent = ' ' + model.monthKey.split('-')[0];
         });
+        write('ppt/slides/slide11.xml', xmlText(slide11));
 
-        var close = pptx.addSlide();
-        close.addShape('rect', { x: 0, y: 0, w: 13.33, h: 7.5, fill: { color: '1A0A2E' } });
-        close.addText('Thank you', { x: 0.5, y: 3.0, w: 12.3, h: 0.6, fontSize: 36, color: 'FFFFFF', align: 'center', bold: true, margin: 0 });
-        close.addText('Add life to life', { x: 0.5, y: 3.7, w: 12.3, h: 0.35, fontSize: 16, color: 'C4B5FD', align: 'center', margin: 0 });
+        var billingComplaints = complaints.filter(isBillingRow).length;
+        write('ppt/charts/chart4.xml', updateChartCaches(await read('ppt/charts/chart4.xml'), [
+            { cats: ['Billing', 'Non-Billing'], vals: [billingComplaints, Math.max(0, complaints.length - billingComplaints)] }
+        ]));
+        var closedComplaints = complaints.filter(function (r) { return isCompletedStatus(r.STATUS || r.TT_STATUS); }).length;
+        write('ppt/charts/chart5.xml', updateChartCaches(await read('ppt/charts/chart5.xml'), [
+            { cats: ['Closed', 'In Progress'], vals: [closedComplaints, Math.max(0, complaints.length - closedComplaints)] }
+        ]));
 
-        await pptx.writeFile({ fileName: 'MSR_' + model.accountCode + '_' + model.monthLabel.replace(/\s+/g, '_') + '.pptx' });
+        var slide12 = xmlDoc(await read('ppt/slides/slide12.xml'));
+        var complaintTables = allBy(slide12, 'tbl');
+        var complaintRow = complaints[0]
+            ? [complaints[0].AREA || complaints[0].TYPE || '', complaints[0].SERVICE_NUMBER || complaints[0].TICKET_NUMBER || '', complaints[0].DESCRIPTION || '', complaints[0].STATUS || complaints[0].TT_STATUS || '', complaints.length > 1 ? ('+' + (complaints.length - 1) + ' more') : '']
+            : ['NA', 'NA', 'NA', 'NA', 'NA'];
+        if (complaintTables[0]) fillTable(complaintTables[0], [complaintRow]);
+        write('ppt/slides/slide12.xml', xmlText(slide12));
+
+        function fillBillingSlide(slideNo, accountCode) {
+            return read('ppt/slides/slide' + slideNo + '.xml').then(function (xml) {
+                var doc = xmlDoc(xml);
+                allBy(doc, 't').forEach(function (node) {
+                    if ((node.textContent || '').indexOf('Billing review - ') === 0) {
+                        node.textContent = 'Billing review - ' + accountCode;
+                    }
+                });
+                write('ppt/slides/slide' + slideNo + '.xml', xmlText(doc));
+            });
+        }
+        await fillBillingSlide(13, model.accountCode);
+        var child = (model.childRevenue && model.childRevenue[0]) || null;
+        await fillBillingSlide(14, child ? child.code : (model.accountCode + ' child'));
+
+        var monthNames = model.revenueMonthNames || [];
+        var billed = (model.revenue || []).map(function (r) { return Number(r.value) || 0; });
+        write('ppt/charts/chart6.xml', updateChartCaches(await read('ppt/charts/chart6.xml'), [
+            { cats: monthNames, vals: billed },
+            { cats: monthNames, vals: [0, 0, 0] },
+            { cats: monthNames, vals: [0, 0, 0] }
+        ]));
+        var childBilled = child ? child.series.map(function (r) { return Number(r.value) || 0; }) : [0, 0, 0];
+        write('ppt/charts/chart7.xml', updateChartCaches(await read('ppt/charts/chart7.xml'), [
+            { cats: monthNames, vals: childBilled },
+            { cats: monthNames, vals: [0, 0, 0] },
+            { cats: monthNames, vals: [0, 0, 0] }
+        ]));
+
+        var blob = await zip.generateAsync({
+            type: 'blob',
+            mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+        });
+        downloadBlob(blob, 'MSR_' + model.accountCode + '_' + model.monthLabel.replace(/\s+/g, '_') + '.pptx');
+        return blob;
     }
 
     window.smExtractMsrPdf = async function () {
@@ -654,7 +889,7 @@
         try {
             if (btn) { btn.disabled = true; btn.textContent = 'Preparing PPT…'; }
             var model = await collectModel();
-            await buildPpt(model);
+            await fillTemplatePpt(model);
         } catch (err) {
             alert(err.message || 'Could not extract the Monthly Service Review PPT.');
         } finally {
@@ -665,4 +900,7 @@
             }
         }
     };
+
+    window.smMsrCollectModel = collectModel;
+    window.smMsrFillTemplatePpt = fillTemplatePpt;
 })();
