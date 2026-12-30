@@ -9,7 +9,7 @@
     const SP_URL          = 'http://sharedspaces:8086/sites/SM';
     const TSM_LIST        = 'TSM_SE_Accounts';
     const EXCEL_URL       = SP_URL + '/Shared%20Documents/ServiceManagement/TSM_SE/TSM_SE_Accounts.xlsx';
-    const ADMIN_EMAILS    = ['ubaid.mir@du.ae', 'tehleel.lone@du.ae'];
+    const ADMIN_EMAILS    = ['ubaid.mir@du.ae', 'tehleel.lone1@du.ae'];
 
     // Month column name mapping — three forms SharePoint uses:
     // displayName  : what you see in the list UI         e.g. 'Jan26'
