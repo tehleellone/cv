@@ -822,12 +822,22 @@
             text-align: left;
         }
 
-        #editRequestView .sm-rate-plan-table input[type="number"] {
+        #editRequestView .sm-rate-plan-table input[type="number"],
+        #editRequestView .sm-rate-plan-qty input[type="number"] {
             width: 110px;
             padding: 6px 8px;
             border: 1px solid var(--border-s);
             border-radius: 8px;
             background: var(--bg-input);
+            color: var(--t1);
+        }
+
+        #editRequestView .sm-rate-plan-qty {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: .55rem;
+            font-size: .8rem;
             color: var(--t1);
         }
 
@@ -8784,6 +8794,34 @@ if (role === 'Line Manager') {
             return v.toFixed(0);
         }
 
+        function smRevenueMonthColumnWidth(month, parentRows) {
+            const canvas = smRevenueMonthColumnWidth._canvas || (smRevenueMonthColumnWidth._canvas = document.createElement('canvas'));
+            const ctx = canvas.getContext('2d');
+            let max = 0;
+            const consider = function (text, font) {
+                ctx.font = font;
+                max = Math.max(max, ctx.measureText(String(text || '')).width);
+            };
+            consider(month && month.label, '600 12px "Segoe UI", Arial, sans-serif');
+            (parentRows || []).forEach(function (row) {
+                const value = Number(row[month.key]) || 0;
+                if (row._hasChildren && row._children && row._children.length) {
+                    const childSum = row._children.reduce(function (sum, child) {
+                        return sum + (Number(child[month.key]) || 0);
+                    }, 0);
+                    consider('Total Revenue: ' + formatCurrency(value + childSum), '800 12px "Segoe UI", Arial, sans-serif');
+                    consider('Account Revenue: ' + formatCurrency(value), '500 10px "Segoe UI", Arial, sans-serif');
+                    consider('Child Sum: ' + formatCurrency(childSum), '500 10px "Segoe UI", Arial, sans-serif');
+                } else {
+                    consider(formatCurrency(value), '700 13px "Segoe UI", Arial, sans-serif');
+                }
+                (row._children || []).forEach(function (child) {
+                    consider(formatCurrency(child[month.key] || 0), '500 13px "Segoe UI", Arial, sans-serif');
+                });
+            });
+            return Math.max(150, Math.ceil(max + 40));
+        }
+
         function smNormalizeMappingTeam(team) {
             var t = String(team || '').trim().toUpperCase().replace(/[\s\-]+/g, '_');
             if (t === 'TSMSE' || t === 'TSM_SE') return 'TSM_SE';
@@ -10385,12 +10423,26 @@ if (window.TSM_SE_ACTIVE) {
             const gridDiv = document.getElementById('myGrid');
             if (!gridDiv) return;
             const lastThree = getLastThreeCompletedMonths();
-            const monthColumnDefs = lastThree.map((month, index) => ({
+            const parentRows = filtered.map(parent => {
+                const children = (window.ALL_FILTERED || []).filter(a =>
+                    a.type === 'Child' && a.parent === parent.code && a.code !== parent.code
+                );
+
+          
+                return {
+                    ...parent,
+                    _children: children,
+                    _hasChildren: children.length > 0,
+                    _isParent: true
+                };
+            });
+            const monthColumnDefs = lastThree.map((month, index) => {
+                    const monthWidth = smRevenueMonthColumnWidth(month, parentRows);
+                    return {
                     field: month.key,
                     headerName: month.label,
-                    pinned: 'left',
-                    width: 172,
-                    minWidth: 164,
+                    width: monthWidth,
+                    minWidth: monthWidth,
                     type: 'numericColumn',
                     autoHeight: true,
                     cellClass: 'sm-revenue-cell',
@@ -10428,22 +10480,8 @@ if (window.TSM_SE_ACTIVE) {
                         }
                         return null;
                     }
-                }));
-
-            // Build parent rows with children nested
-            const parentRows = filtered.map(parent => {
-                const children = (window.ALL_FILTERED || []).filter(a =>
-                    a.type === 'Child' && a.parent === parent.code && a.code !== parent.code
-                );
-
-          
-                return {
-                    ...parent,
-                    _children: children,
-                    _hasChildren: children.length > 0,
-                    _isParent: true
-                };
-            });
+                    };
+                });
 
          
             const columnDefs = [{
@@ -10481,7 +10519,6 @@ if (window.TSM_SE_ACTIVE) {
                     cellStyle: { display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' },
                     cellRenderer: params => smAccountHistoryIconHtml(params.data)
                 },
-                ...monthColumnDefs,
                 {
                     field: 'parent',
                     headerName: 'Parent Code',
@@ -10584,6 +10621,7 @@ if (window.TSM_SE_ACTIVE) {
                         return smNormalizeRnpsPoc(params.value);
                     }
                 },
+                ...monthColumnDefs,
                 {
                     field: 'modifiedBy',
                     headerName: 'Modified By',
@@ -13432,19 +13470,28 @@ else if (sectionId === 'portalAnalyticsView') {
             return (rows || []).filter(function (r) { return r.monthKey === monthKey; });
         }
 
+        function smRatePlanEmptyWorking() {
+            return [
+                { lob: 'Mobile', plans: [], quantity: 0 },
+                { lob: 'Fixed', plans: [], quantity: 0 }
+            ];
+        }
+
         function smRatePlanWorkingFromRows(rows) {
-            const working = [];
+            const working = smRatePlanEmptyWorking();
             (rows || []).forEach(function (row) {
-                const plans = row.plans.length ? row.plans : [];
-                plans.forEach(function (plan) {
-                    working.push({
-                        lob: row.lob === 'Fixed' ? 'Fixed' : 'Mobile',
-                        plan: plan,
-                        quantity: row.quantity || 0
-                    });
+                const lob = row.lob === 'Fixed' ? 'Fixed' : 'Mobile';
+                const slot = working.filter(function (item) { return item.lob === lob; })[0];
+                (row.plans || []).forEach(function (plan) {
+                    if (plan && slot.plans.indexOf(plan) < 0) slot.plans.push(plan);
                 });
+                if (!slot.quantity && row.quantity) slot.quantity = row.quantity;
             });
             return working;
+        }
+
+        function smRatePlanSlot(state, lob) {
+            return (state.working || []).filter(function (item) { return item.lob === lob; })[0] || null;
         }
 
         function smRatePlanRender() {
@@ -13472,34 +13519,40 @@ else if (sectionId === 'portalAnalyticsView') {
             if (!state.choices.length) {
                 html += '<div style="color:var(--t3);font-size:.82rem;margin-bottom:.75rem;">No Rate_Plan choices are configured on SM_Rate_Plan yet.</div>';
             }
+            if (state.multi === false) {
+                html += '<div style="color:var(--danger);font-size:.82rem;margin-bottom:.75rem;">Rate_Plan must allow multiple selections. Open SM_Rate_Plan settings, edit Rate_Plan, and turn on Allow multiple selections.</div>';
+            }
 
             html += '<div class="sm-rate-plan-grid">';
             ['Mobile', 'Fixed'].forEach(function (lob) {
+                const slot = smRatePlanSlot(state, lob) || { plans: [], quantity: 0 };
                 html += '<div><div class="edit-field-label" style="margin-bottom:.45rem;">' + lob + ' Rate Plans</div>';
                 html += '<div class="sm-rate-plan-choices">';
                 if (!state.choices.length) {
                     html += '<div style="color:var(--t3);font-size:.78rem;">Add choices on the list first.</div>';
                 }
                 state.choices.forEach(function (choice) {
-                    const checked = state.working.some(function (row) { return row.lob === lob && row.plan === choice; });
+                    const checked = slot.plans.indexOf(choice) >= 0;
                     html += '<label><input type="checkbox" ' + (checked ? 'checked ' : '') + (canEdit ? '' : 'disabled ') +
                         'onchange="smRatePlanToggle(\'' + lob + '\', this.value, this.checked)" value="' + smEscapeHtml(choice) + '"> ' +
                         smEscapeHtml(choice) + '</label>';
                 });
-                html += '</div></div>';
+                html += '</div>';
+                html += '<div class="sm-rate-plan-qty"><span>Quantity</span>' +
+                    '<input type="number" min="0" step="1" value="' + smEscapeHtml(slot.quantity) + '" ' +
+                    (canEdit ? 'onchange="smRatePlanQtyChanged(\'' + lob + '\', this.value)"' : 'disabled') + '></div>';
+                html += '</div>';
             });
             html += '</div>';
 
-            html += '<table class="sm-rate-plan-table"><thead><tr><th>LOB</th><th>Rate Plan</th><th>Quantity</th><th></th></tr></thead><tbody>';
-            if (!state.working.length) {
-                html += '<tr><td colspan="4" style="color:var(--t3);">No rate plans selected for this month.</td></tr>';
+            html += '<table class="sm-rate-plan-table"><thead><tr><th>LOB</th><th>Rate Plans</th><th>Quantity</th></tr></thead><tbody>';
+            const selected = (state.working || []).filter(function (row) { return row.plans && row.plans.length; });
+            if (!selected.length) {
+                html += '<tr><td colspan="3" style="color:var(--t3);">No rate plans selected for this month.</td></tr>';
             }
-            state.working.forEach(function (row, idx) {
-                html += '<tr><td>' + smEscapeHtml(row.lob) + '</td><td>' + smEscapeHtml(row.plan) + '</td><td>' +
-                    '<input type="number" min="0" step="1" value="' + smEscapeHtml(row.quantity) + '" ' +
-                    (canEdit ? 'onchange="smRatePlanQtyChanged(' + idx + ', this.value)"' : 'disabled') + '></td><td>' +
-                    (canEdit ? '<button type="button" class="reset-btn" style="padding:4px 8px;font-size:11px;" onclick="smRatePlanRemove(' + idx + ')">Delete</button>' : '') +
-                    '</td></tr>';
+            selected.forEach(function (row) {
+                html += '<tr><td>' + smEscapeHtml(row.lob) + '</td><td>' + smEscapeHtml(row.plans.join(', ')) + '</td><td>' +
+                    smEscapeHtml(row.quantity) + '</td></tr>';
             });
             html += '</tbody></table>';
 
@@ -13526,7 +13579,7 @@ else if (sectionId === 'portalAnalyticsView') {
                 state.working = smRatePlanWorkingFromRows(smRatePlanRowsForMonth(state.rows, state.latestMonth));
                 state.sourceMonth = state.latestMonth;
             } else {
-                state.working = [];
+                state.working = smRatePlanEmptyWorking();
                 state.sourceMonth = '';
             }
             smRatePlanRender();
@@ -13534,30 +13587,25 @@ else if (sectionId === 'portalAnalyticsView') {
 
         window.smRatePlanToggle = function (lob, plan, checked) {
             const state = window._smRatePlanState;
-            if (!state) return;
-            const idx = state.working.findIndex(function (row) { return row.lob === lob && row.plan === plan; });
-            if (checked && idx < 0) state.working.push({ lob: lob, plan: plan, quantity: 0 });
-            if (!checked && idx >= 0) state.working.splice(idx, 1);
+            const slot = state ? smRatePlanSlot(state, lob) : null;
+            if (!slot) return;
+            const idx = slot.plans.indexOf(plan);
+            if (checked && idx < 0) slot.plans.push(plan);
+            if (!checked && idx >= 0) slot.plans.splice(idx, 1);
             smRatePlanRender();
         };
 
-        window.smRatePlanQtyChanged = function (idx, value) {
+        window.smRatePlanQtyChanged = function (lob, value) {
             const state = window._smRatePlanState;
-            if (!state || !state.working[idx]) return;
-            state.working[idx].quantity = Math.max(0, parseInt(value, 10) || 0);
-        };
-
-        window.smRatePlanRemove = function (idx) {
-            const state = window._smRatePlanState;
-            if (!state) return;
-            state.working.splice(idx, 1);
-            smRatePlanRender();
+            const slot = state ? smRatePlanSlot(state, lob) : null;
+            if (!slot) return;
+            slot.quantity = Math.max(0, parseInt(value, 10) || 0);
         };
 
         async function smInitEditRatePlans(account) {
             const body = document.getElementById('editRatePlansBody');
             if (!body || !account) return;
-            window._smRatePlanState = { loading: true, working: [], rows: [], choices: [], date: smRatePlanIsoDate(new Date()) };
+            window._smRatePlanState = { loading: true, working: smRatePlanEmptyWorking(), rows: [], choices: [], date: smRatePlanIsoDate(new Date()) };
             body.innerHTML = '<div style="color:var(--t3);font-size:.82rem;">Loading rate plans…</div>';
             try {
                 const meta = await smRatePlanLoadMeta();
@@ -13570,6 +13618,7 @@ else if (sectionId === 'portalAnalyticsView') {
                     customer: account.customer || '',
                     rows: rows,
                     choices: meta.choices || [],
+                    multi: !!meta.multi,
                     latestMonth: latestMonth,
                     sourceMonth: latestMonth,
                     date: smRatePlanIsoDate(latestDate),
@@ -13578,7 +13627,7 @@ else if (sectionId === 'portalAnalyticsView') {
                 };
                 smRatePlanRender();
             } catch (err) {
-                window._smRatePlanState = { error: err.message || 'Could not load rate plans.', working: [], rows: [], choices: [] };
+                window._smRatePlanState = { error: err.message || 'Could not load rate plans.', working: smRatePlanEmptyWorking(), rows: [], choices: [] };
                 smRatePlanRender();
             }
         }
@@ -13601,14 +13650,62 @@ else if (sectionId === 'portalAnalyticsView') {
             payload[meta.accountField] = state.accountCode;
             payload[meta.dateField] = state.date + 'T00:00:00Z';
             if (meta.lobField) payload[meta.lobField] = row.lob;
+            const plans = row.plans || [];
             if (meta.multi) {
                 payload[meta.planField] = {
                     __metadata: { type: 'Collection(Edm.String)' },
-                    results: [row.plan]
+                    results: plans
                 };
-            } else payload[meta.planField] = row.plan;
+            } else if (plans.length > 1) {
+                throw new Error('Rate_Plan must allow multiple selections before more than one plan can be saved on the same LOB.');
+            } else {
+                payload[meta.planField] = plans[0] || '';
+            }
             if (meta.qtyField) payload[meta.qtyField] = Number(row.quantity) || 0;
             return payload;
+        }
+
+        async function smRatePlanDeleteItem(listEsc, id, digest) {
+            const delRes = await fetch(SP_URL + "/_api/web/lists/getbytitle('" + listEsc + "')/items(" + id + ")", {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json;odata=verbose',
+                    'X-RequestDigest': digest,
+                    'IF-MATCH': '*',
+                    'X-HTTP-Method': 'DELETE'
+                },
+                credentials: 'include'
+            });
+            if (!delRes.ok) throw new Error('Could not remove the extra rate plan row.');
+        }
+
+        async function smRatePlanWriteItem(meta, state, row, digest, existingId) {
+            const listEsc = SM_RATE_PLAN_LIST.replace(/'/g, "''");
+            const payload = smRatePlanPayload(meta, state, row);
+            const url = existingId
+                ? SP_URL + "/_api/web/lists/getbytitle('" + listEsc + "')/items(" + existingId + ")"
+                : SP_URL + "/_api/web/lists/getbytitle('" + listEsc + "')/items";
+            const headers = {
+                Accept: 'application/json;odata=verbose',
+                'Content-Type': 'application/json;odata=verbose',
+                'X-RequestDigest': digest
+            };
+            if (existingId) {
+                headers['IF-MATCH'] = '*';
+                headers['X-HTTP-Method'] = 'MERGE';
+            }
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: headers,
+                credentials: 'include',
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) {
+                const errText = await res.text();
+                let spMsg = '';
+                try { spMsg = JSON.parse(errText).error.message.value; } catch (e) {}
+                throw new Error(spMsg || ('Could not save ' + row.lob + ' rate plans.'));
+            }
         }
 
         window.smSaveEditRatePlans = async function () {
@@ -13626,35 +13723,24 @@ else if (sectionId === 'portalAnalyticsView') {
                 const monthKey = smRatePlanMonthKey(state.date);
                 const existing = smRatePlanRowsForMonth(state.rows, monthKey);
                 const listEsc = SM_RATE_PLAN_LIST.replace(/'/g, "''");
-                for (let i = 0; i < existing.length; i++) {
-                    const delRes = await fetch(SP_URL + "/_api/web/lists/getbytitle('" + listEsc + "')/items(" + existing[i].id + ")", {
-                        method: 'POST',
-                        headers: {
-                            Accept: 'application/json;odata=verbose',
-                            'X-RequestDigest': digest,
-                            'IF-MATCH': '*',
-                            'X-HTTP-Method': 'DELETE'
-                        },
-                        credentials: 'include'
-                    });
-                    if (!delRes.ok) throw new Error('Could not replace existing rate plans for ' + monthKey + '.');
-                }
-                for (let j = 0; j < state.working.length; j++) {
-                    const addRes = await fetch(SP_URL + "/_api/web/lists/getbytitle('" + listEsc + "')/items", {
-                        method: 'POST',
-                        headers: {
-                            Accept: 'application/json;odata=verbose',
-                            'Content-Type': 'application/json;odata=verbose',
-                            'X-RequestDigest': digest
-                        },
-                        credentials: 'include',
-                        body: JSON.stringify(smRatePlanPayload(meta, state, state.working[j]))
-                    });
-                    if (!addRes.ok) {
-                        const errText = await addRes.text();
-                        let spMsg = '';
-                        try { spMsg = JSON.parse(errText).error.message.value; } catch (e) {}
-                        throw new Error(spMsg || 'Could not save rate plan ' + state.working[j].plan);
+                const lobs = ['Mobile', 'Fixed'];
+                for (let i = 0; i < lobs.length; i++) {
+                    const lob = lobs[i];
+                    const slot = smRatePlanSlot(state, lob) || { lob: lob, plans: [], quantity: 0 };
+                    const lobRows = existing.filter(function (row) { return (row.lob === 'Fixed' ? 'Fixed' : 'Mobile') === lob; });
+                    if (!slot.plans.length) {
+                        for (let d = 0; d < lobRows.length; d++) {
+                            await smRatePlanDeleteItem(listEsc, lobRows[d].id, digest);
+                        }
+                        continue;
+                    }
+                    if (lobRows.length) {
+                        await smRatePlanWriteItem(meta, state, slot, digest, lobRows[0].id);
+                        for (let extra = 1; extra < lobRows.length; extra++) {
+                            await smRatePlanDeleteItem(listEsc, lobRows[extra].id, digest);
+                        }
+                    } else {
+                        await smRatePlanWriteItem(meta, state, slot, digest, 0);
                     }
                 }
                 const rows = await smRatePlanLoadItems(state.accountCode);
