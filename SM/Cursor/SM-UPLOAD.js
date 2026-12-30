@@ -49,7 +49,7 @@
         revenue: ['billedrevenue', 'billed revenue', 'revenue', 'billed_revenue'],
         am: ['accountmanager', 'account manager', 'account_manager', 'am'],
         ad: ['accountdirector', 'account director', 'account_director', 'ad'],
-        channel: ['enterprisechannel', 'enterprise channel'],
+        channel: ['enterprisechannel', 'enterprise channel', 'segment'],
         zone: ['enterprisechannelzone', 'enterprise channel zone'],
         launch: ['launchcategory', 'launch category'],
         payment: ['enterprisepaymentresptypegroup', 'enterprise payment resp type(group)', 'enterprise payment resp type group', 'enterprise payment resp type']
@@ -327,7 +327,7 @@
     }
 
     async function smFetchRevenueListItems(onProgress) {
-        var select = ['ID', 'Title', 'Customer_x0020_Name',
+        var select = ['ID', 'Title', 'Customer_x0020_Name', 'Segment',
             'Account_x0020_Manager/Id', 'Account_x0020_Manager/Title', 'Account_x0020_Manager/EMail',
             'Account_x0020_Director/Id', 'Account_x0020_Director/Title', 'Account_x0020_Director/EMail'
         ].concat(SM_MONTH_FIELDS);
@@ -378,9 +378,19 @@
         return { byCode: byCode, byId: byId };
     }
 
+    function smChoiceText(v) {
+        if (v == null || v === '') return '';
+        if (typeof v === 'object') {
+            if (v.results) return smChoiceText(v.results[0]);
+            return String(v.Label || v.Value || v.Title || '').replace(/\u00a0/g, ' ').trim();
+        }
+        return String(v).replace(/\u00a0/g, ' ').trim();
+    }
+
     function spItemToInternal(item) {
         var row = { _spId: item.ID, code: item.Title || '' };
         row.customer = item.Customer_x0020_Name || '';
+        row.segment = smChoiceText(item.Segment);
         row.am = personTitle(item.Account_x0020_Manager);
         row.ad = personTitle(item.Account_x0020_Director);
         SM_MONTH_FIELDS.forEach(function (f) {
@@ -433,7 +443,7 @@
                     customer: String(obj.customer || '').trim(),
                     am: String(obj.am || '').trim(),
                     ad: String(obj.ad || '').trim(),
-                    channel: [],
+                    channel: '',
                     zone: [],
                     launch: [],
                     payment: [],
@@ -445,7 +455,7 @@
             if (obj.customer) agg[code].customer = String(obj.customer).trim();
             if (obj.am) agg[code].am = String(obj.am).trim();
             if (obj.ad) agg[code].ad = String(obj.ad).trim();
-            if (obj.channel) agg[code].channel.push(String(obj.channel).trim());
+            if (obj.channel) agg[code].channel = String(obj.channel).trim();
             if (obj.zone) agg[code].zone.push(String(obj.zone).trim());
             if (obj.launch) agg[code].launch.push(String(obj.launch).trim());
             if (obj.payment) agg[code].payment.push(String(obj.payment).trim());
@@ -461,7 +471,6 @@
             sourceRows: sourceRows,
             rows: Object.keys(agg).map(function (k) {
                 var row = agg[k];
-                row.channel = smJoinUnique(row.channel);
                 row.zone = smJoinUnique(row.zone);
                 row.launch = smJoinUnique(row.launch);
                 row.payment = smJoinUnique(row.payment);
@@ -522,12 +531,15 @@
             if (row.ad && valueChanged(internal.ad, row.ad)) {
                 changes.push({ field: 'ad', spField: 'Account_x0020_Director', personIdField: 'Account_x0020_DirectorId', label: 'Account Director', from: internal.ad, to: row.ad });
             }
+            if (row.channel && valueChanged(internal.segment, row.channel)) {
+                changes.push({ field: 'segment', spField: 'Segment', label: 'Segment', from: internal.segment, to: row.channel });
+            }
             var detail = {
                 code: code,
                 customer: row.customer || internal.customer || '',
                 am: row.am || internal.am || '',
                 ad: row.ad || internal.ad || '',
-                channel: row.channel || '',
+                channel: row.channel || internal.segment || '',
                 zone: row.zone || '',
                 launch: row.launch || '',
                 payment: row.payment || '',
@@ -591,7 +603,7 @@
             '<th style="text-align:left;padding:8px;">Customer Name</th>' +
             '<th style="text-align:left;padding:8px;">Account Manager</th>' +
             '<th style="text-align:left;padding:8px;">Account Director</th>' +
-            '<th style="text-align:left;padding:8px;">Channel</th>' +
+            '<th style="text-align:left;padding:8px;">Segment</th>' +
             '<th style="text-align:left;padding:8px;">Zone</th>' +
             '<th style="text-align:left;padding:8px;">Launch Category</th>' +
             '<th style="text-align:left;padding:8px;">Payment Type</th>' +
@@ -843,8 +855,8 @@
             '<i data-lucide="file-spreadsheet" style="width:32px;height:32px;color:var(--acc);display:block;margin:0 auto .5rem;"></i>' +
             '<div style="font-size:.85rem;font-weight:700;color:var(--t1);margin-bottom:.2rem;">Drop Excel file here or click to browse</div>' +
             '<div style="font-size:.72rem;color:var(--t3);">.xlsx files only</div></div>' +
-            '<div style="font-size:.72rem;color:var(--t2);line-height:1.45;margin-bottom:1rem;padding:.65rem .75rem;background:rgba(16,185,129,.08);border-radius:8px;border-left:3px solid #10b981;">' +
-            '<strong>Update only:</strong> revenue file (Year Month + Customer Lvl 1 + Billed Revenue) shows a preview before finalize. Existing accounts are updated. New accounts are ignored.</div>' +
+            '<div id="smUploadHint" style="font-size:.72rem;color:var(--t2);line-height:1.45;margin-bottom:1rem;padding:.65rem .75rem;background:rgba(16,185,129,.08);border-radius:8px;">' +
+            '<strong>Update only:</strong> revenue file (Year Month + Customer Lvl 1 + Enterprise Channel + Billed Revenue) shows a preview before finalize. Existing accounts are updated, including Segment from Enterprise Channel. New accounts are ignored.</div>' +
             '<input type="file" id="smUploadFileInput" accept=".xlsx" style="display:none;" />' +
             '<div id="smUploadProgressSection" style="display:none;margin-bottom:1rem;"><div style="display:flex;justify-content:space-between;font-size:.75rem;font-weight:600;margin-bottom:4px;">' +
             '<span id="smUploadLabel">Processing</span><span id="smUploadPct">0%</span></div>' +
