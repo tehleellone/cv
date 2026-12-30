@@ -843,49 +843,37 @@
 
         .sm-load-panel {
             display: flex;
+            align-items: center;
             justify-content: center;
-            padding: 4.5rem 1.25rem;
+            width: 100%;
+            min-height: calc(100vh - 160px);
+            padding: 2.5rem 1.5rem;
         }
 
-        .sm-load-card {
-            width: min(460px, 100%);
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            box-shadow: var(--cs);
-            padding: 1.35rem 1.4rem 1.2rem;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .sm-load-card::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 3px;
-            background: var(--grad);
+        .sm-load-stage {
+            width: min(760px, 100%);
         }
 
         .sm-load-title {
-            margin: 0 0 .4rem;
-            font-size: 1.05rem;
+            margin: 0 0 .7rem;
+            font-size: 1.7rem;
             font-weight: 800;
             color: var(--t1);
+            letter-spacing: -.02em;
         }
 
         .sm-load-message {
-            margin: 0 0 1rem;
-            font-size: .84rem;
-            line-height: 1.45;
+            margin: 0 0 1.35rem;
+            font-size: 1.02rem;
+            line-height: 1.5;
             color: var(--t2);
         }
 
         .sm-load-track {
-            height: 8px;
+            height: 16px;
             border-radius: 20px;
             background: var(--bg-secondary);
+            border: 1px solid var(--border);
             overflow: hidden;
         }
 
@@ -900,10 +888,16 @@
         .sm-load-meta {
             display: flex;
             justify-content: space-between;
-            margin-top: .55rem;
-            font-size: .74rem;
+            margin-top: .75rem;
+            font-size: .92rem;
             font-weight: 700;
-            color: var(--t3);
+            color: var(--t2);
+        }
+
+        .sm-load-pct {
+            color: var(--acc);
+            font-size: 1.05rem;
+            font-weight: 800;
         }
 
         #editRequestView .sm-rate-history {
@@ -966,6 +960,22 @@
             gap: .75rem;
             align-items: center;
             margin-bottom: 1rem;
+        }
+
+        #editRequestView .sm-edit-eta-filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .75rem;
+            align-items: flex-end;
+            margin: 0 0 1rem;
+        }
+
+        #editRequestView .sm-edit-eta-filters .filter-group {
+            min-width: 148px;
+        }
+
+        #editRequestView .sm-edit-eta-filters .filter-select {
+            width: 100%;
         }
 
         #editRequestView .sm-edit-eta-grid {
@@ -3164,7 +3174,7 @@
             <div class="content">
                 <div id="dashboard-view" class="dashboard-section">
                     <div id="loading" class="sm-load-panel">
-                        <div class="sm-load-card">
+                        <div class="sm-load-stage">
                             <h3 class="sm-load-title">Loading dashboard data</h3>
                             <p class="sm-load-message" id="smLoadMessage">Connecting to SharePoint and preparing account records.</p>
                             <div class="sm-load-track" aria-hidden="true">
@@ -3172,7 +3182,7 @@
                             </div>
                             <div class="sm-load-meta">
                                 <span id="smLoadStep">Starting</span>
-                                <span id="smLoadPct">0%</span>
+                                <span class="sm-load-pct" id="smLoadPct">0%</span>
                             </div>
                         </div>
                     </div>
@@ -14069,11 +14079,91 @@ else if (sectionId === 'portalAnalyticsView') {
                 loading: false,
                 error: '',
                 drill: '',
+                filterYear: '',
+                filterMonth: '',
                 tts: [],
                 events: [],
                 activities: []
             };
             smRenderEditEtaSection();
+        }
+
+        function smEditEtaParseDate(val) {
+            if (!val) return null;
+            if (val instanceof Date && !isNaN(val.getTime())) return val;
+            const s = String(val).trim();
+            const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3]);
+            const d = new Date(s);
+            return isNaN(d.getTime()) ? null : d;
+        }
+
+        function smEditEtaPeriodFromDate(val) {
+            const d = smEditEtaParseDate(val);
+            if (!d) return { year: '', month: '', monthNum: '' };
+            return {
+                year: String(d.getFullYear()),
+                month: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()],
+                monthNum: String(d.getMonth() + 1)
+            };
+        }
+
+        function smEditEtaRowPeriod(row, kind) {
+            if (row && row.Year && (row.Month || row._etaMonthNum)) {
+                const monthName = String(row.Month || '').split('-')[0];
+                const monthIdx = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(monthName);
+                return {
+                    year: String(row.Year),
+                    month: monthName,
+                    monthNum: row._etaMonthNum || (monthIdx >= 0 ? String(monthIdx + 1) : '')
+                };
+            }
+            const dateVal = kind === 'tt'
+                ? (row.OPEN_TIME || row.CLOSE_DATE)
+                : kind === 'events'
+                    ? (row.CREATED || row.Date)
+                    : (row.ACTIVITY_CREATION || row.ACTIVITY_CLOSE_DT);
+            return smEditEtaPeriodFromDate(dateVal);
+        }
+
+        function smEditEtaMatchesPeriod(row, kind, year, monthNum) {
+            if (!year && !monthNum) return true;
+            const period = smEditEtaRowPeriod(row, kind);
+            if (year && period.year !== String(year)) return false;
+            if (monthNum && period.monthNum !== String(monthNum)) return false;
+            return true;
+        }
+
+        function smEditEtaFilteredRows(state, kind) {
+            const rows = kind === 'tt' ? state.tts : kind === 'events' ? state.events : state.activities;
+            return (rows || []).filter(function (r) {
+                return smEditEtaMatchesPeriod(r, kind, state.filterYear, state.filterMonth);
+            });
+        }
+
+        function smEditEtaPeriodOptions(state) {
+            const years = {};
+            const monthsByYear = {};
+            [['tt', state.tts], ['events', state.events], ['activities', state.activities]].forEach(function (pair) {
+                (pair[1] || []).forEach(function (row) {
+                    const period = smEditEtaRowPeriod(row, pair[0]);
+                    if (period.year) years[period.year] = true;
+                    if (period.year && period.monthNum) {
+                        if (!monthsByYear[period.year]) monthsByYear[period.year] = {};
+                        monthsByYear[period.year][period.monthNum] = period.month;
+                    }
+                    if (period.monthNum) {
+                        if (!monthsByYear.all) monthsByYear.all = {};
+                        monthsByYear.all[period.monthNum] = period.month;
+                    }
+                });
+            });
+            const yearList = Object.keys(years).sort();
+            const monthSource = state.filterYear && monthsByYear[state.filterYear] ? monthsByYear[state.filterYear] : (monthsByYear.all || {});
+            const monthList = Object.keys(monthSource).sort(function (a, b) { return Number(a) - Number(b); }).map(function (num) {
+                return { value: num, label: monthSource[num] };
+            });
+            return { years: yearList, months: monthList };
         }
 
         function smEditEtaTileHtml(kind, title, count, stats) {
@@ -14168,20 +14258,40 @@ else if (sectionId === 'portalAnalyticsView') {
             html += '<button type="button" class="export-btn" onclick="smLoadEditEtaData()"' + (state.loading ? ' disabled' : '') + '>Load Data</button>';
             html += '<div style="font-size:.8rem;color:var(--t2);">Loads TT, Events, and Activities for this account only when you click Load Data.</div></div>';
             if (state.loading) {
-                html += '<div class="sm-load-card" style="width:100%;max-width:none;">' +
+                html += '<div class="sm-load-stage" style="width:100%;padding:.4rem 0 1rem;">' +
                     '<h3 class="sm-load-title">Loading account activity</h3>' +
                     '<p class="sm-load-message" id="editEtaLoadMsg">' + smEscapeHtml(state.loadMessage || 'Reading TT, Events, and Activities files.') + '</p>' +
                     '<div class="sm-load-track"><div class="sm-load-fill" id="editEtaLoadFill" style="width:' + (state.loadPct || 8) + '%"></div></div>' +
-                    '<div class="sm-load-meta"><span>' + smEscapeHtml(state.loadStep || 'Starting') + '</span><span>' + (state.loadPct || 8) + '%</span></div></div>';
+                    '<div class="sm-load-meta"><span>' + smEscapeHtml(state.loadStep || 'Starting') + '</span><span class="sm-load-pct">' + (state.loadPct || 8) + '%</span></div></div>';
             } else if (state.error) {
                 html += '<div style="color:var(--danger);font-size:.82rem;">' + smEscapeHtml(state.error) + '</div>';
             } else if (!state.loaded) {
                 html += '<div style="color:var(--t3);font-size:.82rem;">Click Load Data to pull this account’s trouble tickets, events, activities, service requests, and complaints.</div>';
             } else {
+                const tts = smEditEtaFilteredRows(state, 'tt');
+                const events = smEditEtaFilteredRows(state, 'events');
+                const activities = smEditEtaFilteredRows(state, 'activities');
+                const opts = smEditEtaPeriodOptions(state);
+                html += '<div class="sm-edit-eta-filters">';
+                html += '<div class="filter-group"><label class="filter-label" for="editEtaYear">Year</label>' +
+                    '<select class="filter-select" id="editEtaYear" onchange="smEditEtaFilterChange()">' +
+                    '<option value="">All Years</option>' +
+                    opts.years.map(function (y) {
+                        return '<option value="' + smEscapeHtml(y) + '"' + (state.filterYear === y ? ' selected' : '') + '>' + smEscapeHtml(y) + '</option>';
+                    }).join('') +
+                    '</select></div>';
+                html += '<div class="filter-group"><label class="filter-label" for="editEtaMonth">Month</label>' +
+                    '<select class="filter-select" id="editEtaMonth" onchange="smEditEtaFilterChange()">' +
+                    '<option value="">All Months</option>' +
+                    opts.months.map(function (m) {
+                        return '<option value="' + smEscapeHtml(m.value) + '"' + (state.filterMonth === m.value ? ' selected' : '') + '>' + smEscapeHtml(m.label) + '</option>';
+                    }).join('') +
+                    '</select></div>';
+                html += '</div>';
                 html += '<div class="sm-edit-eta-grid">';
-                html += smEditEtaTileHtml('tt', 'Trouble Tickets', state.tts.length, smEditEtaTTStats(state.tts));
-                html += smEditEtaTileHtml('events', 'Events', state.events.length, smEditEtaEventStats(state.events));
-                html += smEditEtaTileHtml('activities', 'Activities', state.activities.length, smEditEtaActStats(state.activities));
+                html += smEditEtaTileHtml('tt', 'Trouble Tickets', tts.length, smEditEtaTTStats(tts));
+                html += smEditEtaTileHtml('events', 'Events', events.length, smEditEtaEventStats(events));
+                html += smEditEtaTileHtml('activities', 'Activities', activities.length, smEditEtaActStats(activities));
                 html += '</div>';
                 if (state.drill) html += smEditEtaDrillHtml(state);
             }
@@ -14196,19 +14306,19 @@ else if (sectionId === 'portalAnalyticsView') {
             if (kind === 'tt') {
                 title = 'Trouble Ticket drill-down';
                 headers = ['Ticket', 'Type', 'Status', 'SLA', 'Opened', 'Closed', 'Description'];
-                rows = state.tts.map(function (r) {
+                rows = smEditEtaFilteredRows(state, 'tt').map(function (r) {
                     return [r.TICKET_NUMBER, r.TYPE, r.TT_STATUS, r.SLA, r.OPEN_TIME, r.CLOSE_DATE, r.DESCRIPTION];
                 });
             } else if (kind === 'events') {
                 title = 'Events and complaints monitoring';
                 headers = ['Request Type', 'Request number', 'Description', 'Status', 'Comments'];
-                rows = state.events.map(function (r) {
+                rows = smEditEtaFilteredRows(state, 'events').map(function (r) {
                     return [r.TYPE || 'NA', r.SERVICE_NUMBER || r.ACCOUNT_NUMBER || 'NA', r.DESCRIPTION || r.SUB_AREA || 'NA', r.STATUS || 'NA', r.AREA || 'NA'];
                 });
             } else {
                 title = 'Service Request Monitoring – Mobile & Fixed';
                 headers = ['Request Type', 'Description', 'Status', 'Due date', 'Comments'];
-                rows = state.activities.map(function (r) {
+                rows = smEditEtaFilteredRows(state, 'activities').map(function (r) {
                     return [r.ACTIVITY_TYPE || r.OPTY_AREA || 'Activity', (r.DESCRIPTION || '') + (r.ACTIVITY_ID ? ' · Activity # ' + r.ACTIVITY_ID : ''), r.ACTIVITY_STATUS, r.ACTIVITY_CLOSE_DT || r.ACTIVITY_CREATION, r.COMMENTS];
                 });
             }
@@ -14219,7 +14329,7 @@ else if (sectionId === 'portalAnalyticsView') {
                 headers.map(function (h) { return '<th>' + smEscapeHtml(h) + '</th>'; }).join('') +
                 '</tr></thead><tbody>';
             if (!rows.length) {
-                html += '<tr><td colspan="' + headers.length + '" style="color:var(--t3);">No records for this account.</td></tr>';
+                html += '<tr><td colspan="' + headers.length + '" style="color:var(--t3);">No records for this account in the selected month or year.</td></tr>';
             }
             rows.forEach(function (row) {
                 html += '<tr>' + row.map(function (cell) { return '<td>' + smEscapeHtml(cell || '—') + '</td>'; }).join('') + '</tr>';
@@ -14231,6 +14341,20 @@ else if (sectionId === 'portalAnalyticsView') {
         window.smOpenEditEtaDrill = function (kind) {
             if (!window._smEditEtaState) return;
             window._smEditEtaState.drill = kind || '';
+            smRenderEditEtaSection();
+        };
+
+        window.smEditEtaFilterChange = function () {
+            const state = window._smEditEtaState;
+            if (!state) return;
+            const yearEl = document.getElementById('editEtaYear');
+            const monthEl = document.getElementById('editEtaMonth');
+            state.filterYear = yearEl ? yearEl.value : '';
+            state.filterMonth = monthEl ? monthEl.value : '';
+            const opts = smEditEtaPeriodOptions(state);
+            if (state.filterMonth && !opts.months.some(function (m) { return m.value === state.filterMonth; })) {
+                state.filterMonth = '';
+            }
             smRenderEditEtaSection();
         };
 
@@ -14285,10 +14409,15 @@ else if (sectionId === 'portalAnalyticsView') {
                         CLOSE_DATE: smEditEtaDate(r.CLOSE_DATE),
                         DESCRIPTION: String(r.DESCRIPTION || '').trim(),
                         ACCOUNT_NUMBER: smEditEtaNorm(r.ACCOUNT_NUMBER),
-                        REPEATED: String(r.REPEATED || '').trim()
+                        REPEATED: String(r.REPEATED || '').trim(),
+                        Year: smEditEtaPeriodFromDate(smEditEtaDate(r.OPEN_TIME) || smEditEtaDate(r.CLOSE_DATE)).year,
+                        Month: smEditEtaPeriodFromDate(smEditEtaDate(r.OPEN_TIME) || smEditEtaDate(r.CLOSE_DATE)).month,
+                        _etaMonthNum: smEditEtaPeriodFromDate(smEditEtaDate(r.OPEN_TIME) || smEditEtaDate(r.CLOSE_DATE)).monthNum
                     };
                 }),
                 events: evRaw.map(function (r) {
+                    const created = smEditEtaDate(r.CREATED || r.Date);
+                    const period = smEditEtaPeriodFromDate(created);
                     return {
                         TYPE: String(r.TYPE || '').trim(),
                         AREA: String(r.AREA || '').trim(),
@@ -14296,10 +14425,14 @@ else if (sectionId === 'portalAnalyticsView') {
                         STATUS: String(r.STATUS || '').trim(),
                         SERVICE_NUMBER: String(r.SERVICE_NUMBER || '').trim(),
                         DESCRIPTION: String(r.DESCRIPTION || '').trim(),
+                        CREATED: created,
                         ACCOUNT_NUMBER: smEditEtaNorm(r.ACCOUNT_NUMBER),
                         REPEATED_AGEING: parseFloat(r.REPEATED_AGEING) || 0,
                         IF_NEW_TRIPLET: String(r.IF_NEW_TRIPLET || '').trim(),
-                        SIGNATURE_ACCOUNT: String(r.SIGNATURE_ACCOUNT || '').trim()
+                        SIGNATURE_ACCOUNT: String(r.SIGNATURE_ACCOUNT || '').trim(),
+                        Year: period.year,
+                        Month: period.month,
+                        _etaMonthNum: period.monthNum
                     };
                 }),
                 activities: actRaw.map(function (r) {
@@ -14312,7 +14445,10 @@ else if (sectionId === 'portalAnalyticsView') {
                         ACTIVITY_TYPE: String(r.ACTIVITY_TYPE || '').trim(),
                         COMMENTS: String(r.COMMENTS || '').trim(),
                         ACCOUNT_CODE: smEditEtaNorm(r.ACCOUNT_CODE),
-                        OPTY_AREA: String(r.OPTY_AREA || '').trim()
+                        OPTY_AREA: String(r.OPTY_AREA || '').trim(),
+                        Year: smEditEtaPeriodFromDate(smEditEtaDate(r.ACTIVITY_CREATION) || smEditEtaDate(r.ACTIVITY_CLOSE_DT)).year,
+                        Month: smEditEtaPeriodFromDate(smEditEtaDate(r.ACTIVITY_CREATION) || smEditEtaDate(r.ACTIVITY_CLOSE_DT)).month,
+                        _etaMonthNum: smEditEtaPeriodFromDate(smEditEtaDate(r.ACTIVITY_CREATION) || smEditEtaDate(r.ACTIVITY_CLOSE_DT)).monthNum
                     };
                 })
             };
@@ -14337,6 +14473,8 @@ else if (sectionId === 'portalAnalyticsView') {
                 state.loaded = true;
                 state.loading = false;
                 state.drill = '';
+                state.filterYear = '';
+                state.filterMonth = '';
                 smRenderEditEtaSection();
             } catch (err) {
                 state.loading = false;
@@ -15989,7 +16127,7 @@ else if (sectionId === 'portalAnalyticsView') {
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/customerservice.js?v=cs8"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/analytics.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/events-tt-activity.js?v=eta3"></script>
+    <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/events-tt-activity.js?v=eta4"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/projectManagement.js"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/newsletter.js?v=nl-bday2"></script>
     <script src="http://sharedspaces:8086/sites/SM/Shared%20Documents/contactus.js"></script>
